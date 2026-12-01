@@ -187,7 +187,7 @@ services:
       test: [CMD-SHELL, pg_isready -U postgres -d knowledge]
 
   temporal-schema:
-    image: temporalio/admin-tools:1.32.0
+    image: temporalio/admin-tools:1.32.2
     profiles: [core, observability]
     restart: 'no'
     networks: [sdlc]
@@ -201,7 +201,7 @@ services:
     entrypoint: [/bin/sh, /scripts/setup-schema.sh]
 
   temporal:
-    image: temporalio/server:1.32.0
+    image: temporalio/server:1.32.2
     profiles: [core, observability]
     restart: unless-stopped
     networks: [sdlc]
@@ -230,7 +230,7 @@ services:
       test: [CMD-SHELL, 'nc -z "$$(hostname -i | cut -d" " -f1)" 7233']
 
   temporal-namespace:
-    image: temporalio/admin-tools:1.32.0
+    image: temporalio/admin-tools:1.32.2
     profiles: [core, observability]
     restart: 'no'
     networks: [sdlc]
@@ -246,7 +246,7 @@ services:
     entrypoint: [/bin/sh, /scripts/create-namespace.sh]
 
   temporal-ui:
-    image: temporalio/ui:2.57.0
+    image: temporalio/ui:2.58.1
     profiles: [core, observability]
     restart: unless-stopped
     networks: [sdlc]
