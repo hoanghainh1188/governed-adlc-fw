@@ -1,7 +1,10 @@
 // X05 PR 2 (ADR-M114 §2, QUESTIONS #769, #770): the worker's client of the `docreader` service.
 // Against a fake `fetch`: the request it sends, and the checks on the answer, which is untrusted.
+// Characters are code points, as the reader counts them (Python `len`): a character outside the
+// Basic Multilingual Plane (𠮷, an emoji) is one character, never two UTF-16 units.
 import { HttpDocumentReader } from '@sdlc/adapter-docreader';
 import {
+  charCount,
   convertedFormatOf,
   DocumentReaderError,
   type ConvertLimits,
@@ -63,7 +66,55 @@ describe('convertedFormatOf', () => {
   });
 });
 
+describe('charCount', () => {
+  it.each([
+    ['', 0],
+    ['abc', 3],
+    ['要件定義書', 5],
+    ['𠮷野家', 3],
+    ['a😀b', 3],
+    ['👨‍👩‍👧', 5],
+  ])('%s → %i code points', (text, count) => {
+    expect(charCount(text)).toBe(count);
+  });
+});
+
 describe('HttpDocumentReader.convert', () => {
+  it('counts characters outside the BMP as the reader does (code points, not UTF-16 units)', async () => {
+    const markdown = '# 𠮷野家の要件 😀';
+    expect(markdown.length).toBe(12);
+    const ok = await reader(
+      fake(200, { markdown, chars: 10, sheets: 0, rows: 0, reader: READER }),
+    ).convert('docx', FILE, LIMITS);
+    expect(ok.chars).toBe(10);
+    // A count in UTF-16 units does not match what the reader promises: refused.
+    expect(
+      await refusal(
+        reader(fake(200, { markdown, chars: 12, sheets: 0, rows: 0, reader: READER })).convert(
+          'docx',
+          FILE,
+          LIMITS,
+        ),
+      ),
+    ).toEqual(['reader_unavailable', 'other']);
+  });
+
+  it('applies max_chars in code points: 1000 characters of 𠮷 fit a limit of 1000', async () => {
+    const markdown = '𠮷'.repeat(1000);
+    const ok = await reader(
+      fake(200, { markdown, chars: 1000, sheets: 0, rows: 0, reader: READER }),
+    ).convert('docx', FILE, LIMITS);
+    expect(ok.chars).toBe(1000);
+    const over = '𠮷'.repeat(1001);
+    expect(
+      await refusal(
+        reader(
+          fake(200, { markdown: over, chars: 1001, sheets: 0, rows: 0, reader: READER }),
+        ).convert('docx', FILE, LIMITS),
+      ),
+    ).toEqual(['document_too_large', 'too_many_chars']);
+  });
+
   it('posts the bytes with the limits and returns the checked text', async () => {
     const sent: Sent[] = [];
     const markdown = '# 要件定義書\n| 300万円以上 | 課長と部長 |';

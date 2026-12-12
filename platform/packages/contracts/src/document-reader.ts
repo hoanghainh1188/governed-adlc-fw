@@ -17,9 +17,28 @@ export function convertedFormatOf(path: string): ConvertedFormat | undefined {
     : undefined;
 }
 
+/**
+ * Characters of a text as the reader counts them: Unicode code points, as Python's `len`. Not
+ * `text.length`, which counts UTF-16 units: a character outside the Basic Multilingual Plane (for
+ * example 𠮷, or an emoji) is one code point but two UTF-16 units.
+ */
+export function charCount(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const unit = text.charCodeAt(i);
+    // A high surrogate followed by a low surrogate is one code point.
+    if (unit >= 0xd800 && unit <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i += 1;
+    }
+    count += 1;
+  }
+  return count;
+}
+
 /** Limits of one conversion (configuration `knowledge.converted.*`, QUESTIONS #768). */
 export interface ConvertLimits {
-  /** Characters of Markdown after conversion. */
+  /** Characters (code points, `charCount`) of Markdown after conversion. */
   readonly maxChars: number;
   /** Sheets of a workbook. */
   readonly maxSheets: number;
@@ -31,7 +50,7 @@ export interface ConvertLimits {
 
 export interface ConvertedDocument {
   readonly markdown: string;
-  /** `markdown.length`. */
+  /** `charCount(markdown)`: code points, never UTF-16 units. */
   readonly chars: number;
   /** 0 for a file that is not a workbook. */
   readonly sheets: number;
