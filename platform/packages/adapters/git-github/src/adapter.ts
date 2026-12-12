@@ -735,12 +735,7 @@ export class GitHubAdapter implements GitHostAdapter {
   }
 
   /** A file's raw content at a commit, up to `maxBytes` (`file_too_large` above). */
-  async #rawFile(
-    ref: RepoRef,
-    path: string,
-    commitSha: string,
-    maxBytes: number,
-  ): Promise<Buffer> {
+  async #rawFile(ref: RepoRef, path: string, commitSha: string, maxBytes: number): Promise<Buffer> {
     const base = repoPath(ref);
     if (!isSha(commitSha)) throw new GitHostError('invalid_input', { field: 'sha' });
     const encoded = encodeFilePath(path);

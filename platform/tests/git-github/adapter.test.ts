@@ -149,9 +149,9 @@ describe('getFileBytesAtCommit (X05 PR 2, ADR-M114 §4)', () => {
       code: 'invalid_input',
       params: { field: 'sha' },
     });
-    await expect(
-      h.adapter().getFileBytesAtCommit(REPO, '../x.pdf', SHA_A),
-    ).rejects.toMatchObject({ code: 'invalid_input' });
+    await expect(h.adapter().getFileBytesAtCommit(REPO, '../x.pdf', SHA_A)).rejects.toMatchObject({
+      code: 'invalid_input',
+    });
     expect(h.stub.requests).toHaveLength(0);
   });
 
