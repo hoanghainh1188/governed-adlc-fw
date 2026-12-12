@@ -608,6 +608,7 @@ describe('Dependabot and CODEOWNERS', () => {
     const built = images.filter((image) => image.startsWith('sdlc-'));
     expect(built.map((image) => image.split(':')[0]).sort()).toEqual([
       'sdlc-api',
+      'sdlc-docreader',
       'sdlc-otel-collector',
       'sdlc-runner',
       'sdlc-worker',

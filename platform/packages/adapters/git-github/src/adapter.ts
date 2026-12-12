@@ -421,22 +421,18 @@ export class GitHubAdapter implements GitHostAdapter {
   }
 
   async getFileAtCommit(ref: RepoRef, path: string, commitSha: string): Promise<string> {
-    const base = repoPath(ref);
-    if (!isSha(commitSha)) throw new GitHostError('invalid_input', { field: 'sha' });
-    const encoded = encodeFilePath(path);
-    const bytes = await this.#auth.withRepoAuth(ref, (auth) =>
-      this.#http.raw(
-        `${base}/contents/${encoded}`,
-        { auth, query: { ref: commitSha } },
-        this.#options.maxFileBytes,
-      ),
-    );
+    const bytes = await this.#rawFile(ref, path, commitSha, this.#options.maxFileBytes);
     try {
       // `ignoreBOM` keeps a byte-order mark, so the text hashes like the stored file.
       return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     } catch {
       throw new GitHostError('file_not_utf8');
     }
+  }
+
+  /** The stored bytes of a file (task X05 PR 2): Office and PDF files for the document index. */
+  async getFileBytesAtCommit(ref: RepoRef, path: string, commitSha: string): Promise<Uint8Array> {
+    return this.#rawFile(ref, path, commitSha, this.#options.maxBinaryFileBytes);
   }
 
   /**
@@ -736,6 +732,16 @@ export class GitHubAdapter implements GitHostAdapter {
 
   verifyWebhook(headers: Record<string, string>, rawBody: Buffer): GitEvent {
     return verifyWebhookRequest(this.#options.webhookSecret, headers, rawBody);
+  }
+
+  /** A file's raw content at a commit, up to `maxBytes` (`file_too_large` above). */
+  async #rawFile(ref: RepoRef, path: string, commitSha: string, maxBytes: number): Promise<Buffer> {
+    const base = repoPath(ref);
+    if (!isSha(commitSha)) throw new GitHostError('invalid_input', { field: 'sha' });
+    const encoded = encodeFilePath(path);
+    return this.#auth.withRepoAuth(ref, (auth) =>
+      this.#http.raw(`${base}/contents/${encoded}`, { auth, query: { ref: commitSha } }, maxBytes),
+    );
   }
 }
 

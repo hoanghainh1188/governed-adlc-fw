@@ -36,8 +36,8 @@ while read -r ref; do
   echo "::endgroup::"
   count=$((count + 1))
 done < "$file"
-if [ "$count" != 7 ]; then
-  echo "::error::expected seven images, verified $count"
+if [ "$count" != 8 ]; then
+  echo "::error::expected eight images, verified $count"
   exit 1
 fi
-echo "verify-images: seven images signed and attested by release-images.yml at $tag"
+echo "verify-images: eight images signed and attested by release-images.yml at $tag"

@@ -349,6 +349,11 @@ export interface GitHostAdapter {
   compareChangedFiles(ref: RepoRef, base: string, head: string): Promise<string[]>;
   /** The file content as UTF-8 text, exactly as stored (no line-ending changes). */
   getFileAtCommit(ref: RepoRef, path: string, sha: string): Promise<string>;
+  /**
+   * The file content as stored, byte for byte (task X05 PR 2, ADR-M114 §4: Office and PDF files
+   * for the document index). Its own size limit, larger than the text limit of `getFileAtCommit`.
+   */
+  getFileBytesAtCommit(ref: RepoRef, path: string, sha: string): Promise<Uint8Array>;
   /** The commit a branch points to now (40 hex characters). G4 reads the run's base (C06). */
   getBranchHead(ref: RepoRef, branch: string): Promise<string>;
   /**

@@ -19,6 +19,8 @@
 #   knowledge      The index of project documents (X04 PR 3a, design/ADR-M89): knowledge-db, a
 #                  PostgreSQL with pgvector of its own, never the platform's database. Then
 #                  openbao:bootstrap worker-knowledge-credentials: pnpm compose:knowledge
+#                  X05 PR 2 (design/ADR-M114): also docreader, which turns Word, Excel,
+#                  PowerPoint and PDF files into text for the worker only.
 #   models-local   A self-hosted model service (L01, design/ADR-M71): vLLM on the server's GPU,
 #                  reached by LiteLLM only. Optional, off by default. Weights first
 #                  (pnpm models-local:pull, profile models-local-pull): pnpm compose:models-local
@@ -78,6 +80,12 @@ networks:
   # the GPU host's gateway; `models` stays internal.
   models-link:
     name: ${COMPOSE_PROJECT_NAME:-sdlc}-models-link
+  # The document reader (X05 PR 2, design/ADR-M114 §2): internal, so docreader has no route out.
+  # The worker always joins it (the network holds only the worker until docreader starts); nothing
+  # else does: never a run, tool or sandbox network.
+  docreader:
+    name: ${COMPOSE_PROJECT_NAME:-sdlc}-docreader
+    internal: true
 
 volumes:
   postgres-data:
@@ -185,6 +193,38 @@ services:
     healthcheck:
       <<: *healthcheck-defaults
       test: [CMD-SHELL, pg_isready -U postgres -d knowledge]
+
+  # The document reader (X05 PR 2, design/ADR-M114 §2, QUESTIONS #763, #770): WeKnora's parsers
+  # for Word, Excel, PowerPoint and PDF behind a small HTTP server; one file per request, each in a
+  # child process with CPU, memory and time limits. Only the worker calls it, on the internal
+  # network `docreader`: no host port, no egress. Non-root, read-only root, no capability.
+  docreader:
+    image: sdlc-docreader:0.0.0
+    build:
+      context: ../apps/docreader
+    profiles: [knowledge]
+    restart: unless-stopped
+    networks: [docreader]
+    user: '10001:10001'
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: ${SDLC_DOCREADER_MEMORY:-1536m}
+    cpus: ${SDLC_DOCREADER_CPUS:-1}
+    pids_limit: 64
+    environment:
+      # The server's own ceiling; the worker sends smaller limits per file (knowledge.converted).
+      DOCREADER_MAX_FILE_BYTES: ${SDLC_DOCREADER_MAX_FILE_BYTES:-52428800}
+      DOCREADER_CHILD_MEMORY_MB: ${SDLC_DOCREADER_CHILD_MEMORY_MB:-1024}
+    healthcheck:
+      <<: *healthcheck-defaults
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)
 
   temporal-schema:
     image: temporalio/admin-tools:1.32.0
@@ -908,7 +948,8 @@ services:
       dockerfile: platform/apps/worker/Dockerfile
     profiles: [platform]
     restart: unless-stopped
-    networks: [sdlc]
+    # X05 PR 2: `docreader`, the internal network of the document reader (ADR-M114 §2).
+    networks: [sdlc, docreader]
     depends_on:
       postgres:
         condition: service_healthy
