@@ -4,7 +4,7 @@
 # Usage: platform/deploy/scripts/images.sh mode        # prints `published` or `local`
 #        platform/deploy/scripts/images.sh get <NAME>  # prints SDLC_IMAGE_<NAME> of the lock file
 #        platform/deploy/scripts/images.sh export      # prints the lock file's NAME=value lines
-#        platform/deploy/scripts/images.sh verify      # cosign and gh check of the seven images
+#        platform/deploy/scripts/images.sh verify      # cosign and gh check of the eight images
 #
 # `published` only on a release checkout: a Git checkout whose HEAD is exactly the tag
 # v<version of the root package.json>, with no change to a tracked file. Everything else (main, a
@@ -16,7 +16,7 @@
 #   2. platform/deploy/.images/vX.Y.Z.lock (ignored by Git), downloaded once over HTTPS from
 #      https://github.com/hoanghainh1188/governed-adlc-fw/releases/download/vX.Y.Z/images.lock
 #      (a public repository: no token).
-# Every lock file must be complete: SDLC_IMAGES_VERSION equal to the root package.json and the seven
+# Every lock file must be complete: SDLC_IMAGES_VERSION equal to the root package.json and the eight
 # images pinned by digest on the one registry path. On a release checkout a lock file that is
 # missing or not complete stops the script with an error: it never builds silently instead.
 # Tags v0.6.0 and before hold their lock file in the commit and keep their own copy of this script.
@@ -27,7 +27,7 @@
 #   SDLC_IMAGES_LOCK  the lock file to use instead of the download
 set -eu
 
-NAMES="API WORKER RUNNER OTEL_COLLECTOR SANDBOX_NODE24 TOOL_PROJECT_DOCS TOOL_CODE_INDEX"
+NAMES="API WORKER RUNNER OTEL_COLLECTOR SANDBOX_NODE24 TOOL_PROJECT_DOCS TOOL_CODE_INDEX DOCREADER"
 PREFIX="ghcr.io/hoanghainh1188/governed-adlc-fw"
 RELEASES="https://github.com/hoanghainh1188/governed-adlc-fw/releases/download"
 

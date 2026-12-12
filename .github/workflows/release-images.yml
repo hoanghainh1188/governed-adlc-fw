@@ -1,16 +1,17 @@
 # The platform's images on GHCR for a release (task V04, design/ADR-M66; ADR-M94 from task V15).
 #
 # Builds sdlc-api, sdlc-worker, sdlc-runner, sdlc-otel-collector, sandbox-node24,
-# tool-project-docs and tool-code-index (X06) for linux/amd64 and linux/arm64 (each on its own native runner) and scans each
+# tool-project-docs, tool-code-index (X06) and sdlc-docreader (X05) for linux/amd64 and linux/arm64
+# (each on its own native runner) and scans each
 # one with Trivy (CRITICAL blocks, the thresholds of ci.yml): the job scan, which runs
-# release-images-scan.yml. Then, with `push: true` only, and only after ALL fourteen scans passed
+# release-images-scan.yml. Then, with `push: true` only, and only after ALL sixteen scans passed
 # (ADR-M94 §2.5):
 # - push: pushes each architecture by digest and scans that digest again from GHCR;
 # - publish: joins them in one multi-arch index tagged with the version and `sha-<commit>`, and
 #   refuses a version tag that already exists (tags never move); signs every index with cosign
 #   keyless (GitHub OIDC, Fulcio, Rekor) and records a GitHub build provenance attestation; BuildKit
 #   attaches an SPDX SBOM and SLSA provenance to every image;
-# - lock: writes `images.lock` (an artifact and the job summary), the seven references pinned by
+# - lock: writes `images.lock` (an artifact and the job summary), the eight references pinned by
 #   digest, which release.yml attaches to the GitHub Release.
 #
 # Callers: release.yml on the tag vX.Y.Z (`push: true`; the signer is then release-images.yml at
@@ -100,7 +101,7 @@ jobs:
 
   push:
     name: push ${{ matrix.image }} (${{ matrix.arch }}) by digest
-    # Only after all twelve scans passed: a failed scan leaves nothing of the release on GHCR.
+    # Only after all sixteen scans passed: a failed scan leaves nothing of the release on GHCR.
     needs: [check, scan]
     if: inputs.push
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
@@ -121,6 +122,7 @@ jobs:
             sandbox-node24,
             tool-project-docs,
             tool-code-index,
+            sdlc-docreader,
           ]
         include:
           - image: sdlc-api
@@ -152,6 +154,11 @@ jobs:
           - image: tool-code-index
             context: .
             dockerfile: platform/apps/tool-code-index/Dockerfile
+            ignorefile: .trivyignore
+          # X05 PR 2 (ADR-M114): the document reader that only the worker calls (profile knowledge).
+          - image: sdlc-docreader
+            context: platform/apps/docreader
+            dockerfile: platform/apps/docreader/Dockerfile
             ignorefile: .trivyignore
     env:
       SOURCE_DATE_EPOCH: ${{ needs.check.outputs.epoch }}
@@ -247,6 +254,7 @@ jobs:
             sandbox-node24,
             tool-project-docs,
             tool-code-index,
+            sdlc-docreader,
           ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -341,6 +349,7 @@ jobs:
             echo "SDLC_IMAGE_SANDBOX_NODE24=$(cat "$refs/sandbox-node24")"
             echo "SDLC_IMAGE_TOOL_PROJECT_DOCS=$(cat "$refs/tool-project-docs")"
             echo "SDLC_IMAGE_TOOL_CODE_INDEX=$(cat "$refs/tool-code-index")"
+            echo "SDLC_IMAGE_DOCREADER=$(cat "$refs/sdlc-docreader")"
           } > "$out"
           {
             echo "### images.lock for v$VERSION"

@@ -57,6 +57,7 @@ const IMAGES: Record<string, string> = {
   SANDBOX_NODE24: 'sandbox-node24',
   TOOL_PROJECT_DOCS: 'tool-project-docs',
   TOOL_CODE_INDEX: 'tool-code-index',
+  DOCREADER: 'sdlc-docreader',
 };
 
 const temps: string[] = [];
@@ -198,14 +199,14 @@ describe('V12, V15: release-check.mjs, the release gate', () => {
     expect(fs.existsSync(notes)).toBe(false);
   });
 
-  it('the mode lock accepts a complete lock file and writes the seven image references', () => {
+  it('the mode lock accepts a complete lock file and writes the eight image references', () => {
     const images = path.join(tempDir(), 'images.txt');
     const r = lockCheck(lockText('0.1.2'), '0.1.2', ['--images-out', images]);
     expect(r.err).toBe('');
     expect(r.status).toBe(0);
     expect(r.out).toBe('release-check: images.lock for 0.1.2 ok\n');
     const refs = fs.readFileSync(images, 'utf8').trim().split('\n');
-    expect(refs).toHaveLength(7);
+    expect(refs).toHaveLength(8);
     for (const ref of refs)
       expect(ref).toMatch(new RegExp(`^${PREFIX}/[a-z0-9-]+@sha256:[0-9a-f]{64}$`));
   });
@@ -449,9 +450,9 @@ describe('V15: verify-images.sh pins the signer at the exact tag (ADR-M94 §2.6)
     expect(r.err).not.toContain('cosign');
   });
 
-  it('fails on an error and unless it verified seven images', () => {
+  it('fails on an error and unless it verified eight images', () => {
     expect(script).toContain('set -euo pipefail');
-    expect(script).toContain('if [ "$count" != 7 ]; then');
+    expect(script).toContain('if [ "$count" != 8 ]; then');
     expect(
       fs.statSync(path.join(root, 'platform/tools/release/verify-images.sh')).mode & 0o111,
     ).not.toBe(0);

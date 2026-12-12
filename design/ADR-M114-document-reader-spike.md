@@ -115,3 +115,4 @@ Harry accepted the proposals of §4 for the sources (#762), when the conversion 
 |---|---|---|---|
 | 0.1 | 2026-12-12 | Claude (task X05 PR 1) | First version: four readers on fictional Japanese and English Office and PDF documents; proposal: WeKnora's parsers in our own trimmed image; QUESTIONS #761 (decided), #762–#765 (open) |
 | 1.0 | 2026-12-12 | Harry | Accepted: §2 and §4 as proposed (QUESTIONS #762–#765) |
+| 1.1 | 2026-12-12 | Claude (task X05 PR 2a) | §7: the service is built as `sdlc-docreader` (QUESTIONS #770: our own stdlib HTTP server; one child process per file; onnxruntime telemetry off, so the server starts single-threaded); the decisions of PR 2 are QUESTIONS #766–#770 |

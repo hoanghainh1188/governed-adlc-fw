@@ -167,7 +167,7 @@ describe('AC3: healthchecks and pinned images', () => {
     // PostgreSQL (17.11) and SeaweedFS (4.47) release with two-part versions; the others use three or more.
     const twoPartVersioning = ['postgres', 'chrislusf/seaweedfs'];
     // Built from this repo; the tag follows the package version.
-    const built = ['sdlc-api', 'sdlc-runner', 'otel-collector'];
+    const built = ['sdlc-api', 'sdlc-runner', 'otel-collector', 'docreader'];
     for (const [name, s] of Object.entries(services)) {
       const full = s.image ?? '';
       const at = full.indexOf('@');

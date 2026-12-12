@@ -5,11 +5,14 @@
 ### Added
 - **X05 spike: document readers for Office and PDF files** (ADR-M114, accepted; `platform/spikes/docreader/`). Four readers (WeKnora's parsers, MarkItDown, Docling, Apache Tika) on fictional Japanese and English Word, Excel, PowerPoint and PDF files, with X04's own search. Decision: WeKnora's parsers in our own trimmed image (no CRITICAL vulnerability on a current base); the next X05 pull requests read Office and PDF files in the repository, then uploaded files (QUESTIONS #761–#765). Nothing that runs changes.
 
+- **X05 PR 2a: the document reader service** (ADR-M114 §2, §4; QUESTIONS #766–#770). A new image `sdlc-docreader` (`platform/apps/docreader`): WeKnora v0.9.1's parsers at commit `71c32af` for Word, Excel, PowerPoint and PDF, on Debian trixie, behind a small HTTP server of our own. Each file is converted in a child process with CPU, memory, time, size, character, sheet and row limits, and archive checks against ZIP bombs; refusals are codes only, and the log holds codes and sizes only. The service is in the Compose profile `knowledge`, on an internal network that only the worker also joins: no host port, no egress, user 10001, read-only root, no capability. The Git host adapter can read a file's bytes at a commit (`getFileBytesAtCommit`), and the worker gets an HTTP client (`@sdlc/adapter-docreader`). The eighth release image (both release workflows, the lock file, the release checks, `images.sh`, the overlay, the CI scan). Nothing reads Office or PDF files yet: the index of PR 2b uses this.
+
 ### Fixed
 - **CI scan red since 2026-12-01: `cross-spawn` 7.0.6 → 7.1.2** (CVE-2026-137199, CRITICAL, command injection on Windows when spawning batch files). Only a development dependency of ESLint; the lock file changes, `package.json` does not. No platform image or the CLI package bundles it.
 
 ### Upgrade notes
 - None: the `cross-spawn` change only touches a development dependency, and the X05 spike adds documents and throw-away scripts only.
+- **X05 PR 2a (the document reader):** with the profile `knowledge`, run `pnpm compose:env --add-missing` (new keys `SDLC_DOCREADER_*`), then build or pull `sdlc-docreader` and recreate `sdlc-worker` (it joins the new network `docreader`). Without the profile `knowledge` nothing changes. A release now has eight images: the owner sets the new GHCR package `sdlc-docreader` to public after its first push (RELEASING.md §4).
 
 ## [0.18.0] - 2026-11-22
 
