@@ -2,6 +2,7 @@
 // content (document paths and text) and can be deleted; the platform's own tables hold only IDs,
 // hashes and counts. Core uses these interfaces; the adapter `@sdlc/adapter-knowledge-pgvector`
 // implements the store on the `knowledge-db` PostgreSQL with pgvector (QUESTIONS #534).
+import type { ConvertedFormat } from './document-reader.js';
 import type { RedactedSecret } from './secrets.js';
 
 const PROJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -52,7 +53,31 @@ export interface KnowledgeIndexInput {
   readonly indexId: string;
   readonly baseSha: string;
   readonly model: string;
+  /**
+   * X05 PR 2b (QUESTIONS #766, #773): the document reader's version when Office or PDF formats are
+   * on, else empty. The retention sweep keeps converted text by it.
+   */
+  readonly readerVersion?: string;
   readonly documents: readonly KnowledgeDocument[];
+}
+
+/**
+ * The converted text of one Office or PDF file (X05 PR 2b, QUESTIONS #771): cached per project in
+ * the store, keyed by the SHA-256 of the file's bytes, its format and the reader's version, so a
+ * later run converts nothing that did not change. Client text: in the store only.
+ */
+export interface ConvertedTextKey {
+  readonly projectId: string;
+  /** SHA-256 (hex) of the file's bytes. */
+  readonly fileSha256: string;
+  readonly format: ConvertedFormat;
+  readonly readerVersion: string;
+}
+
+export interface ConvertedText {
+  readonly markdown: string;
+  readonly sheets: number;
+  readonly rows: number;
 }
 
 /**
@@ -75,7 +100,8 @@ export interface IndexStoreLifecycle {
   ): Promise<readonly { readonly id: string; readonly createdAt: Date }[]>;
   /**
    * Deletes shared rows no version uses that were stored before `before` (a build that failed or
-   * stopped half way). Returns how many. A store with no shared rows returns 0.
+   * stopped half way), and (X05 PR 2b) converted texts no version of their reader version holds.
+   * Returns how many rows. A store with no shared rows returns 0.
    */
   deleteOrphanChunks(projectId: string, before: Date): Promise<number>;
   /** Deletes the project's schema and read role (an archived project). Idempotent. */
@@ -100,6 +126,12 @@ export interface KnowledgeStore extends IndexStoreLifecycle {
   }): Promise<void>;
   /** Writes an index version and its documents in one transaction. */
   putIndexVersion(input: KnowledgeIndexInput): Promise<void>;
+  /** X05 PR 2b: the cached converted text of a file, if any (QUESTIONS #771). */
+  getConvertedText(key: ConvertedTextKey): Promise<ConvertedText | undefined>;
+  /** X05 PR 2b: caches a converted text. One already stored is kept as it is. */
+  putConvertedText(
+    input: ConvertedTextKey & ConvertedText & { readonly tenantId: string },
+  ): Promise<void>;
   close(): Promise<void>;
 }
 

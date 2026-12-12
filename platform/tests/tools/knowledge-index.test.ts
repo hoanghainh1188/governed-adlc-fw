@@ -220,6 +220,8 @@ function fakes(files: Record<string, string>, options: { paths?: () => string[] 
   const scope = { tenantId: '11111111-1111-4111-8111-111111111111', knowledgeIndexes: repo };
   const store: KnowledgeStore = {
     ensureProject: () => Promise.resolve(),
+    getConvertedText: () => Promise.resolve(undefined),
+    putConvertedText: () => Promise.resolve(),
     missingChunks: (_p, _m, keys) => Promise.resolve(keys.filter((k) => !stored.has(k))),
     putChunks: ({ chunks }) => {
       for (const c of chunks) stored.set(c.sha256, c.text);

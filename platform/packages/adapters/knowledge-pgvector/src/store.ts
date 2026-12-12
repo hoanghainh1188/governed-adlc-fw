@@ -8,16 +8,23 @@
 // - Chunks are keyed by the SHA-256 of their model and text and reused by every index version of
 //   the project; never across projects or tenants.
 // - The embedding column has no fixed size and no approximate index: a plain search (K01).
+// - X05 PR 2b (QUESTIONS #771): `converted_texts` caches the Markdown of an Office or PDF file by
+//   the SHA-256 of its bytes, its format and the reader's version. The project's read role (a
+//   run's tool) never reads it; the sweep deletes a text no index version of its reader version
+//   holds, and `dropProject` deletes it with the schema.
 // - Every value is a query parameter. Errors become `KnowledgeError('store_unavailable')`, never
 //   the driver's text (it can echo values).
 import { randomUUID } from 'node:crypto';
 
 import {
+  CONVERTED_FORMATS,
   KNOWLEDGE_DATABASE,
   KNOWLEDGE_ISSUER_ROLE,
   KnowledgeError,
   knowledgeReadRole,
   knowledgeSchema,
+  type ConvertedText,
+  type ConvertedTextKey,
   type KnowledgeChunk,
   type KnowledgeIndexInput,
   type KnowledgeStore,
@@ -28,6 +35,23 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const GIT_SHA = /^[0-9a-f]{40}$/;
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
+/** The reader's version: as the HTTP client checks it; empty when no reader was used. */
+const READER = /^[A-Za-z0-9._/-]{0,100}$/;
+const READER_SET = /^[A-Za-z0-9._/-]{1,100}$/;
+
+function checkedFormat(format: string): string {
+  if (!(CONVERTED_FORMATS as readonly string[]).includes(format)) {
+    throw new KnowledgeError('store_unavailable');
+  }
+  return format;
+}
+
+function checkedCount(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 2_147_483_647) {
+    throw new KnowledgeError('store_unavailable');
+  }
+  return value;
+}
 
 function checked(value: string, pattern: RegExp): string {
   if (!pattern.test(value)) throw new KnowledgeError('store_unavailable');
@@ -46,6 +70,12 @@ const vectorLiteral = (embedding: readonly number[]): string => {
   }
   return `[${embedding.join(',')}]`;
 };
+
+/** A converted text `t` is held while a version of its reader version has a document of its file. */
+const heldBy = (schema: string): string =>
+  `SELECT 1 FROM ${schema}.documents d
+     JOIN ${schema}.index_versions v ON v.id = d.index_id
+    WHERE d.content_sha256 = t.file_sha256 AND v.reader_version = t.reader_version`;
 
 export interface PgVectorKnowledgeStoreOptions {
   /** `postgresql://<user>:<password>@knowledge-db:5432/knowledge`; never logged. */
@@ -144,11 +174,32 @@ export class PgVectorKnowledgeStore implements KnowledgeStore {
              ON DELETE CASCADE
          )`,
       );
+      // X05 PR 2b: the reader's version of an index version (empty: no converted format was on),
+      // and the cache of converted text (QUESTIONS #771). Added to schemas of earlier versions.
+      await client.query(
+        `ALTER TABLE ${schema}.index_versions
+           ADD COLUMN IF NOT EXISTS reader_version text NOT NULL DEFAULT ''`,
+      );
+      await client.query(
+        `CREATE TABLE IF NOT EXISTS ${schema}.converted_texts (
+           file_sha256    char(64) NOT NULL CHECK (file_sha256 ~ '^[0-9a-f]{64}$'),
+           format         text NOT NULL CHECK (format IN ('docx', 'xlsx', 'pptx', 'pdf')),
+           reader_version text NOT NULL CHECK (reader_version ~ '^[A-Za-z0-9._/-]{1,100}$'),
+           tenant_id      uuid NOT NULL,
+           markdown       text NOT NULL,
+           sheet_count    integer NOT NULL CHECK (sheet_count >= 0),
+           row_count      integer NOT NULL CHECK (row_count >= 0),
+           created_at     timestamptz NOT NULL DEFAULT now(),
+           PRIMARY KEY (file_sha256, format, reader_version)
+         )`,
+      );
       const exists = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role]);
       if (exists.rowCount === 0) await client.query(`CREATE ROLE ${role} NOLOGIN`);
       await client.query(`REVOKE ALL ON SCHEMA ${schema} FROM PUBLIC`);
       await client.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
       await client.query(`GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO ${role}`);
+      // A run's tool searches the index; the cache of whole converted files is not its to read.
+      await client.query(`REVOKE ALL ON ${schema}.converted_texts FROM ${role}`);
       // X04 PR 3b: the database is closed to PUBLIC; the read role opens it to its logins. The
       // issuer (OpenBao) may grant the read role to a run's login, and may not use it itself.
       await client.query(`GRANT CONNECT ON DATABASE ${KNOWLEDGE_DATABASE} TO ${role}`);
@@ -212,11 +263,12 @@ export class PgVectorKnowledgeStore implements KnowledgeStore {
     checked(input.indexId, UUID);
     checked(input.baseSha, GIT_SHA);
     checked(input.model, MODEL);
+    const readerVersion = checked(input.readerVersion ?? '', READER);
     await this.#transaction(async (client) => {
       await client.query(
-        `INSERT INTO ${schema}.index_versions (id, tenant_id, base_sha, model)
-         VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING`,
-        [input.indexId, input.tenantId, input.baseSha, input.model],
+        `INSERT INTO ${schema}.index_versions (id, tenant_id, base_sha, model, reader_version)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
+        [input.indexId, input.tenantId, input.baseSha, input.model, readerVersion],
       );
       await client.query(`DELETE FROM ${schema}.documents WHERE index_id = $1`, [input.indexId]);
       for (const document of input.documents) {
@@ -238,6 +290,48 @@ export class PgVectorKnowledgeStore implements KnowledgeStore {
     });
   }
 
+  async getConvertedText(key: ConvertedTextKey): Promise<ConvertedText | undefined> {
+    const schema = projectSchema(key.projectId);
+    const rows = await this.#run((client) =>
+      client.query<{ markdown: string; sheet_count: number; row_count: number }>(
+        `SELECT markdown, sheet_count, row_count FROM ${schema}.converted_texts
+          WHERE file_sha256 = $1 AND format = $2 AND reader_version = $3`,
+        [
+          checked(key.fileSha256, SHA256),
+          checkedFormat(key.format),
+          checked(key.readerVersion, READER_SET),
+        ],
+      ),
+    );
+    const row = rows.rows[0];
+    return row
+      ? { markdown: row.markdown, sheets: row.sheet_count, rows: row.row_count }
+      : undefined;
+  }
+
+  async putConvertedText(
+    input: ConvertedTextKey & ConvertedText & { readonly tenantId: string },
+  ): Promise<void> {
+    const schema = projectSchema(input.projectId);
+    const values = [
+      checked(input.fileSha256, SHA256),
+      checkedFormat(input.format),
+      checked(input.readerVersion, READER_SET),
+      checked(input.tenantId, UUID),
+      input.markdown,
+      checkedCount(input.sheets),
+      checkedCount(input.rows),
+    ];
+    await this.#run((client) =>
+      client.query(
+        `INSERT INTO ${schema}.converted_texts
+           (file_sha256, format, reader_version, tenant_id, markdown, sheet_count, row_count)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`,
+        values,
+      ),
+    );
+  }
+
   async deleteIndexVersion(projectId: string, indexId: string) {
     const schema = projectSchema(projectId);
     checked(indexId, UUID);
@@ -250,7 +344,27 @@ export class PgVectorKnowledgeStore implements KnowledgeStore {
         `SELECT DISTINCT chunk_sha256 AS sha256 FROM ${schema}.document_chunks WHERE index_id = $1`,
         [indexId],
       );
-      await client.query(`DELETE FROM ${schema}.index_versions WHERE id = $1`, [indexId]);
+      const files = await client.query<{ sha256: string }>(
+        `SELECT DISTINCT content_sha256 AS sha256 FROM ${schema}.documents WHERE index_id = $1`,
+        [indexId],
+      );
+      // `*`: a schema of an earlier version may not have `reader_version` yet.
+      const deleted = await client.query<{ reader_version?: string }>(
+        `DELETE FROM ${schema}.index_versions WHERE id = $1 RETURNING *`,
+        [indexId],
+      );
+      // X05 PR 2b: the converted texts of this version that no other version of the same reader
+      // version holds (QUESTIONS #771).
+      const reader = deleted.rows[0]?.reader_version ?? '';
+      if (reader !== '' && files.rows.length > 0) {
+        await client.query(
+          `DELETE FROM ${schema}.converted_texts t
+            WHERE t.reader_version = $1
+              AND t.file_sha256 = ANY($2::char(64)[])
+              AND NOT EXISTS (${heldBy(schema)})`,
+          [reader, files.rows.map((row) => row.sha256)],
+        );
+      }
       if (own.rows.length === 0) return { chunks: 0 };
       const removed = await client.query(
         `DELETE FROM ${schema}.chunks c
@@ -287,7 +401,20 @@ export class PgVectorKnowledgeStore implements KnowledgeStore {
                              WHERE dc.chunk_sha256 = c.sha256)`,
         [before],
       );
-      return removed.rowCount ?? 0;
+      // X05 PR 2b: converted texts no index version of their reader version holds (#771). A
+      // schema created before X05 has no cache table yet.
+      const cache = await client.query('SELECT to_regclass($1) AS t', [
+        `${schema}.converted_texts`,
+      ]);
+      if ((cache.rows[0] as { t: string | null } | undefined)?.t == null) {
+        return removed.rowCount ?? 0;
+      }
+      const texts = await client.query(
+        `DELETE FROM ${schema}.converted_texts t
+          WHERE t.created_at < $1 AND NOT EXISTS (${heldBy(schema)})`,
+        [before],
+      );
+      return (removed.rowCount ?? 0) + (texts.rowCount ?? 0);
     });
   }
 

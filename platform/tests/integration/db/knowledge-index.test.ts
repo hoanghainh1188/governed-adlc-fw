@@ -54,6 +54,12 @@ class MemoryKnowledgeStore implements KnowledgeStore {
   /** Orphan chunk sweeps: project → cut-off. */
   readonly orphanSweeps: { projectId: string; before: Date }[] = [];
 
+  getConvertedText() {
+    return Promise.resolve(undefined);
+  }
+  putConvertedText() {
+    return Promise.resolve();
+  }
   ensureProject(input: { projectId: string }): Promise<void> {
     if (!this.chunks.has(input.projectId)) this.chunks.set(input.projectId, new Set());
     return Promise.resolve();
