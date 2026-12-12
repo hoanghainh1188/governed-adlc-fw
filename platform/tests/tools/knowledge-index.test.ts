@@ -679,6 +679,24 @@ describe('buildProjectIndex with Office and PDF files (X05 PR 2b)', () => {
     });
   });
 
+  it('counts converted characters in code points, as the reader does (𠮷 is one character)', async () => {
+    // '# docx\n\n' + 10 × 𠮷: 18 code points, 28 UTF-16 units.
+    const kanji = { 'kanji.docx': new Uint8Array(Buffer.from('𠮷'.repeat(10), 'utf8')) };
+    const f = fakes(DOCS, { binary: kanji });
+    const limits = ON(['docx'], { max_chars: 20, max_total_chars: 20 });
+    const built = await buildProjectIndex(
+      f.scope,
+      { ...f.deps, reader: fakeReader().reader },
+      input({ limits }),
+    );
+    expect(built.reused).toBe(false);
+    await refused('document_too_large', {
+      reader: fakeReader().reader,
+      binary: kanji,
+      limits: ON(['docx'], { max_chars: 17 }),
+    });
+  });
+
   it('checks a cached text against the limits of today', async () => {
     const f = fakes(DOCS, { binary: OFFICE });
     const r = fakeReader();

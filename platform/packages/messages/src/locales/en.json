@@ -2360,6 +2360,7 @@
   "doctor.logs.ok": "No missing credential in the last 24 hours of logs ({services} started in that time).",
   "doctor.logs.event": "The log says {event}: a feature has no credential or is off.",
   "doctor.logs.cost_sync_gap": "The log says worker.cost_sync_gap: the spend sync was down longer than its catch-up window.",
+  "doctor.logs.docreader_off": "The log says worker.docreader_off: the document index is on, but the document reader is not (SDLC_WORKER_DOCREADER_URL=off). Only a project that lists knowledge.converted.formats needs it; its runs with a read_documents tool fail (reader_unavailable).",
   "doctor.logs.sealed": "A process stopped because OpenBao was sealed.",
   "doctor.logs.unreadable": "The logs of the platform processes could not be read.",
   "doctor.models.ok": "The LiteLLM sidecar runs (profile models).",

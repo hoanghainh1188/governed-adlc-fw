@@ -395,6 +395,7 @@ function approleChecks(f: OperatorFacts): CheckResult[] {
 
 const LOG_EVENT_KEYS: Readonly<Record<string, MessageKey>> = {
   'worker.cost_sync_gap': 'doctor.logs.cost_sync_gap',
+  'worker.docreader_off': 'doctor.logs.docreader_off',
   'openbao.sealed': 'doctor.logs.sealed',
 };
 
