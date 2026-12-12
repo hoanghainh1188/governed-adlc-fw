@@ -57,10 +57,26 @@ CHILD_MEMORY_BYTES = _env_int("DOCREADER_CHILD_MEMORY_MB", 1024, 64, 16_384) * M
 PORT = _env_int("DOCREADER_PORT", 8080, 1, 65_535)
 
 
+# The log is the container's stderr, but only for our own lines: `quiet_native_output` moves file
+# descriptor 2 to /dev/null, so native libraries (onnxruntime, pdfium) and tracebacks, which may
+# hold a file name or text, never reach it (R165).
+_log = sys.stderr
+
+
 def log(**fields: object) -> None:
-    """One JSON line on stderr: codes, sizes and times only."""
-    sys.stderr.write(json.dumps({"service": "docreader", **fields}, separators=(",", ":")) + "\n")
-    sys.stderr.flush()
+    """One JSON line on the log: codes, sizes and times only."""
+    _log.write(json.dumps({"service": "docreader", **fields}, separators=(",", ":")) + "\n")
+    _log.flush()
+
+
+def quiet_native_output() -> None:
+    """Keeps the log for `log` and sends everything else written to stdout or stderr to /dev/null."""
+    global _log
+    _log = os.fdopen(os.dup(2), "w", buffering=1)
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, 1)
+    os.dup2(devnull, 2)
+    os.close(devnull)
 
 
 def _query_limit(query: dict, name: str) -> int:
@@ -211,6 +227,7 @@ def _threads() -> int:
 
 
 def main() -> None:
+    quiet_native_output()
     convert.load_parsers()
     # A fork copies one thread only: a second thread (a native pool, telemetry) could hold a lock the
     # child then waits on for ever. Refuse to start rather than fork a multi-threaded process.
