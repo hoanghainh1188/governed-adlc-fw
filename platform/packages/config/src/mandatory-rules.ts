@@ -2,7 +2,7 @@
 // ADR-M18). They live in code on purpose, so that configuration cannot change them. Changing a
 // floor needs an approved handbook change, then the design doc, then a backlog task (CLAUDE.md).
 //
-// Rule ids M1–M35 and their sources:
+// Rule ids M1–M38 and their sources:
 //   M1  G1 HITL at every tier ........................................ codes table §4 row G1
 //   M2  G7 HITL at every tier, Person B; Critical needs 2 approvers .. codes table §4 row G7
 //   M3  G8 production HITL, Person B; Critical needs 2 approvers ..... codes table §4 row G8, D-02 §4.2
@@ -55,6 +55,8 @@
 //                                                                      QUESTIONS.md #574
 //   M37 break-glass: on with at least one scope, each named once ..... ADR-M111 §2.11, D-08 H08,
 //                                                                      QUESTIONS.md #741
+//   M38 the viewer role never uploads or removes project documents .. ADR-M89 §2.8, D-08 X05,
+//                                                                      QUESTIONS.md #784
 import type {
   AutonomyLevel,
   EscalationRoute,
@@ -669,6 +671,15 @@ const m37: Rule = (c) => {
   ];
 };
 
+/**
+ * Rule M38 (X05 PR 3a, ADR-M89 §2.8, QUESTIONS #784): the viewer role never uploads or removes a
+ * project's documents: they go into the index that agents read.
+ */
+const m38: Rule = (c) =>
+  c.access.document_write_roles.includes('viewer')
+    ? [issue('config.rule.viewer_never_writes_documents', 'access.document_write_roles')]
+    : [];
+
 const m28: Rule = (c) =>
   c.access.cost_read_roles.includes('viewer')
     ? [issue('config.rule.viewer_never_reads_cost', 'access.cost_read_roles')]
@@ -762,6 +773,7 @@ export const MANDATORY_RULES: Readonly<Record<string, Rule>> = {
   M35: m35,
   M36: m36,
   M37: m37,
+  M38: m38,
 };
 
 /** All mandatory-rule violations; each issue carries its rule id as the `rule` parameter. */

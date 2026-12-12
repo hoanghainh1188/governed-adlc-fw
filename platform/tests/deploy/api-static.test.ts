@@ -127,13 +127,13 @@ describe('sdlc-api service', () => {
     const bootstrap = fs.readFileSync(path.join(deployDir, 'openbao/bootstrap.sh'), 'utf8');
     expect(bootstrap).toMatch(/^ {2}api-evidence-credentials\) cmd_api_evidence_credentials ;;$/m);
     expect(bootstrap).toMatch(
-      /^cmd_api_evidence_credentials\(\) \{ pack_evidence_credentials api sdlcapiev sdlc-api; \}$/m,
+      /^cmd_api_evidence_credentials\(\) \{\n {2}pack_evidence_credentials api sdlcapiev sdlc-api ',Read:evidence\/documents\/\*,Write:evidence\/documents\/\*'\n\}$/m,
     );
     // E03: the api and the worker share the helper (one identity each); E05 made it generic.
     const fn = /^pack_evidence_credentials\(\) \{[\s\S]*?^\}$/m.exec(bootstrap)?.[0] ?? '';
     // Read proposals and diffs (the hash re-check), read and write packs; nothing else.
     expect(fn).toContain(
-      "'Read:evidence/proposals/*,Read:evidence/diffs/*,Read:evidence/packs/*,Write:evidence/packs/*,Read:evidence/plans/*,Write:evidence/plans/*'",
+      '"Read:evidence/proposals/*,Read:evidence/diffs/*,Read:evidence/packs/*,Write:evidence/packs/*,Read:evidence/plans/*,Write:evidence/plans/*$4"',
     );
     expect(fn).toMatch(/s3_credentials "\$1" evidence "\$2"/);
     const helper = /^s3_credentials\(\) \{[\s\S]*?^\}$/m.exec(bootstrap)?.[0] ?? '';

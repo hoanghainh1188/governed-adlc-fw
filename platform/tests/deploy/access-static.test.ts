@@ -226,6 +226,7 @@ describe('V09: the nginx template (ADR-M67 §2.2-§2.5)', () => {
       '/dashboard/',
       '/v1/auth/',
       '/v1/webhooks/',
+      '~ ^/v1/projects/[a-z0-9][a-z0-9-]*/documents$',
       '/v1/',
       '= /health/live',
       '= /health/ready',
@@ -239,6 +240,7 @@ describe('V09: the nginx template (ADR-M67 §2.2-§2.5)', () => {
     expect(proxied).toEqual([
       '/dashboard/',
       '/v1/auth/',
+      '~ ^/v1/projects/[a-z0-9][a-z0-9-]*/documents$',
       '/v1/',
       '= /health/live',
       '= /health/ready',
@@ -299,6 +301,17 @@ describe('V09: the nginx template (ADR-M67 §2.2-§2.5)', () => {
     const app = fs.readFileSync(path.join(root, 'platform/apps/api/src/app.ts'), 'utf8');
     const kib = Number(/const BODY_LIMIT_BYTES = (\d+) \* 1024;/.exec(app)?.[1]);
     expect(code).toContain(`client_max_body_size ${kib}k;`);
+    // X05 PR 3a: the document upload route only, equal to the api's upload limit.
+    const upload = fs.readFileSync(
+      path.join(root, 'platform/apps/api/src/documents/upload-body.ts'),
+      'utf8',
+    );
+    const mib = Number(
+      /DOCUMENT_UPLOAD_BODY_LIMIT_BYTES = (\d+) \* 1024 \* 1024;/.exec(upload)?.[1],
+    );
+    const documents = locations.find((l) => l.match.endsWith('/documents$'));
+    expect(documents?.body).toContain(`client_max_body_size ${mib}m;`);
+    expect(locations.filter((l) => l.body.includes('client_max_body_size'))).toHaveLength(1);
     expect(code).toMatch(
       /limit_req_zone \$binary_remote_addr zone=sdlc_api:10m rate=\$\{SDLC_ACCESS_RATE_PER_SECOND\}r\/s;/,
     );

@@ -315,6 +315,11 @@ access:
   # evaluation plans (the dashboard, `adlc eval`). Tenant admins always may. Plans spend money,
   # so the viewer role never does (mandatory rule M33); everybody who reads the project reads them.
   eval_roles: [person_a, person_b, governance, admin]
+  # Task X05 PR 3a, ADR-M89 §2.8, QUESTIONS #784. Who uploads and removes the project's documents
+  # (`adlc docs upload|remove`): the people who write the requirements. Agents read these
+  # documents, so the viewer role never writes them (mandatory rule M38). Listing them follows
+  # `intent_read_roles`.
+  document_write_roles: [person_a, pm_brse]
   # Task B13, ADR-M37, QUESTIONS #154. Separation of duties (handbook Ch.5, codes table §5): one
   # person never holds both roles of a pair on the same project. Person A (owner) and Person B
   # (independent reviewer) always stay apart (mandatory rule M21): G1–G3 have no producers
@@ -370,6 +375,13 @@ knowledge:
     max_sheets: 20
     max_rows: 20000
     timeout_ms: 30000
+  # Task X05 PR 3a, ADR-M89 §2.8, QUESTIONS #785: documents uploaded to the project with
+  # `adlc docs upload` (Markdown, Word, Excel, PowerPoint, PDF), besides the repository's files.
+  # One file stays within `max_file_bytes` (Markdown) or `converted.max_file_bytes` (the others).
+  # Counted over the documents not removed. [Proposal] numbers.
+  uploads:
+    max_documents: 100
+    max_total_bytes: 209715200
 
 code_index:
   # Task X06, ADR-M108 §2.6: the index of a project's source files (TypeScript, JavaScript, Vue,

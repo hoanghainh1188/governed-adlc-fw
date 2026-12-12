@@ -552,6 +552,14 @@ const CASES: Case[] = [
     key: 'config.rule.break_glass_scope_twice',
     path: 'break_glass.allowed_scopes',
   },
+  // M38: the viewer never uploads or removes project documents (X05, ADR-M89 §2.8, QUESTIONS #784).
+  {
+    name: 'viewer may upload documents',
+    rule: 'M38',
+    yaml: 'access:\n  document_write_roles: [person_a, viewer]\n',
+    key: 'config.rule.viewer_never_writes_documents',
+    path: 'access.document_write_roles',
+  },
   // M30: the viewer never builds or reads an Evidence Pack (E02, ADR-M48, QUESTIONS #218).
   {
     name: 'viewer may build evidence packs',

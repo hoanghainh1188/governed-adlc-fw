@@ -11,6 +11,8 @@ import type {
   WebSignInProvider,
 } from '@sdlc/contracts';
 import {
+  hashApiToken,
+  isApiTokenFormat,
   Registry,
   type EvaluationTaskGitHost,
   type PlatformDatabase,
@@ -36,7 +38,7 @@ import {
 import { EvaluationsService } from './evaluations/evaluations.service.js';
 import { EvalTasksController, ProjectEvalTasksController } from './evaluations/tasks.controller.js';
 import { EvaluationTasksService } from './evaluations/tasks.service.js';
-import { AuthGuard } from './auth/auth.guard.js';
+import { AuthGuard, bearerToken } from './auth/auth.guard.js';
 import { OAuthStates } from './auth/oauth-states.js';
 import { RateLimiter } from './auth/rate-limiter.js';
 import {
@@ -66,6 +68,9 @@ import { IntentsService } from './intents/intents.service.js';
 import { ClientDataDeletionController } from './client-data/deletion.controller.js';
 import { MeController } from './me/me.controller.js';
 import { MeTokensController } from './me/tokens.controller.js';
+import { DocumentsController } from './documents/documents.controller.js';
+import { DocumentsService } from './documents/documents.service.js';
+import { registerDocumentUploadBody } from './documents/upload-body.js';
 import { MemoryController } from './memory/memory.controller.js';
 import { MemoryService } from './memory/memory.service.js';
 import { BreakGlassController } from './break-glass/break-glass.controller.js';
@@ -96,6 +101,7 @@ import {
   INTENTS,
   PLANS,
   MEMORY,
+  DOCUMENTS,
   LESSONS,
   BREAK_GLASS,
   RUNS,
@@ -169,6 +175,8 @@ export interface ApiDeps {
   readonly evidence?: {
     readonly store: EvidenceStore;
     readonly planStore?: EvidenceStore;
+    /** X05 PR 3a: documents uploaded to a project (`evidence/documents/*`). */
+    readonly documentStore?: EvidenceStore;
     readonly maxItemBytes: number;
   };
   /**
@@ -250,6 +258,7 @@ class ApiModule {
         EscalationsController,
         AiRecordsController,
         MemoryController,
+        DocumentsController,
         LessonsController,
         BreakGlassController,
         ProjectEvalPlansController,
@@ -305,6 +314,7 @@ class ApiModule {
             deps.memoryGitHost ? { gitHost: deps.memoryGitHost } : undefined,
           ),
         },
+        { provide: DOCUMENTS, useValue: new DocumentsService(deps.evidence?.documentStore) },
         {
           provide: BREAK_GLASS,
           useValue: new BreakGlassService(
@@ -404,6 +414,15 @@ export async function createApp(deps: ApiDeps): Promise<NestFastifyApplication> 
     { logger: deps.nestLogger ?? ['error', 'warn'] },
   );
   app.enableShutdownHooks();
+  // X05 PR 3a: only the document upload route takes a large raw body (`upload-body.ts`).
+  registerDocumentUploadBody(app.getHttpAdapter().getInstance(), {
+    tokenIsActive: async (authorization) => {
+      const token = bearerToken(authorization);
+      if (token === undefined || !isApiTokenFormat(token)) return false;
+      const now = deps.now?.() ?? new Date();
+      return (await deps.db.system.resolveApiToken(hashApiToken(token), now)) !== undefined;
+    },
+  });
   if (deps.dashboard) {
     registerDashboard(app.getHttpAdapter().getInstance() as unknown as RouteHost, deps.dashboard);
   }

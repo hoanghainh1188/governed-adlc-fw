@@ -11,6 +11,7 @@ import type {
   BreakGlassStatus,
   ChangeFlag,
   DataClass,
+  UploadedDocumentFormat,
   EscalationRoute,
   EscalationStatus,
   EscalationStep,
@@ -1101,6 +1102,38 @@ export interface KnowledgeIndexesTable {
   purged_at: ColumnType<Date | null, never, Date>;
 }
 
+/** Why a project document's bytes were deleted (X05, ADR-M89 §2.8). */
+export type ProjectDocumentPurgeCause = 'retention' | 'archive' | 'client_deletion';
+
+/**
+ * A document uploaded to a project (X05 PR 3a, migration 0065, ADR-M89 §2.8). Codes, IDs, a hash,
+ * a size and dates only: the bytes and the name live in the evidence store (R030, R031). Removed
+ * once, purged once, the use date only grows (trigger SDA34); never deleted.
+ */
+export interface ProjectDocumentsTable {
+  /** Chosen by the platform: the name's object carries it. */
+  id: ColumnType<string, string, never>;
+  tenant_id: Immutable<string>;
+  project_id: Immutable<string>;
+  /** SHA-256 of the file's bytes. */
+  sha256: Immutable<string>;
+  /** bigint; `pg` returns int8 as a string. */
+  bytes: ColumnType<string, number | string, never>;
+  format: Immutable<UploadedDocumentFormat>;
+  data_class: Immutable<DataClass>;
+  storage_uri: Immutable<string>;
+  name_uri: Immutable<string>;
+  uploaded_by: Immutable<string>;
+  created_at: CreatedAt;
+  /** Null for an operator on the server (`system`). */
+  removed_by: ColumnType<string | null, never, string | null>;
+  removed_at: ColumnType<Date | null, never, Date>;
+  /** The last run preparation that indexed it (X05 PR 3b). */
+  last_used_at: ColumnType<Date | null, never, Date>;
+  purged_at: ColumnType<Date | null, never, Date>;
+  purge_cause: ColumnType<ProjectDocumentPurgeCause | null, never, ProjectDocumentPurgeCause>;
+}
+
 /** Which run and intent used which index version (X04 PR 3a, migration 0039). Append-only. */
 export interface KnowledgeIndexUsesTable {
   id: GeneratedId;
@@ -1298,6 +1331,7 @@ export interface Database {
   tools: ToolsTable;
   tool_approvals: ToolApprovalsTable;
   knowledge_indexes: KnowledgeIndexesTable;
+  project_documents: ProjectDocumentsTable;
   knowledge_index_uses: KnowledgeIndexUsesTable;
   project_memory_versions: ProjectMemoryVersionsTable;
   memory_proposals: MemoryProposalsTable;
@@ -1994,6 +2028,24 @@ export const TABLE_COLUMNS = {
     'kind',
     'reader_version',
   ]),
+  project_documents: columns<ProjectDocumentsTable>()([
+    'id',
+    'tenant_id',
+    'project_id',
+    'sha256',
+    'bytes',
+    'format',
+    'data_class',
+    'storage_uri',
+    'name_uri',
+    'uploaded_by',
+    'created_at',
+    'removed_by',
+    'removed_at',
+    'last_used_at',
+    'purged_at',
+    'purge_cause',
+  ]),
   knowledge_index_uses: columns<KnowledgeIndexUsesTable>()([
     'id',
     'tenant_id',
@@ -2193,6 +2245,7 @@ export const TENANT_COLUMN = {
   tools: 'tenant_id',
   tool_approvals: 'tenant_id',
   knowledge_indexes: 'tenant_id',
+  project_documents: 'tenant_id',
   knowledge_index_uses: 'tenant_id',
   project_memory_versions: 'tenant_id',
   memory_proposals: 'tenant_id',
@@ -2250,6 +2303,7 @@ export type AgentApproval = Selectable<AgentApprovalsTable>;
 export type Tool = Selectable<ToolsTable>;
 export type ToolApproval = Selectable<ToolApprovalsTable>;
 export type KnowledgeIndex = Selectable<KnowledgeIndexesTable>;
+export type ProjectDocument = Selectable<ProjectDocumentsTable>;
 export type KnowledgeIndexUse = Selectable<KnowledgeIndexUsesTable>;
 export type ProjectMemoryVersion = Selectable<ProjectMemoryVersionsTable>;
 export type MemoryProposal = Selectable<MemoryProposalsTable>;

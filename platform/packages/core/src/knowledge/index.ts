@@ -14,3 +14,23 @@ export {
   type BuiltCodeIndex,
   type CodeIndexDeps,
 } from './code-indexer.js';
+// Documents uploaded to a project (task X05 PR 3a, design/ADR-M89 §2.8).
+export {
+  bytesMatchFormat,
+  checkDocumentName,
+  DOCUMENT_NAME_MAX_CHARS,
+  listProjectDocuments,
+  removeProjectDocument,
+  uploadProjectDocument,
+  type DocumentProjectAccess,
+  type ListedDocument,
+  type UploadDocumentInput,
+  type UploadedDocument,
+} from './uploads.js';
+export {
+  PROJECT_DOCUMENT_ERROR_CODES,
+  PROJECT_DOCUMENT_ERROR_MESSAGES,
+  ProjectDocumentError,
+  projectDocumentErrorMessage,
+  type ProjectDocumentErrorCode,
+} from './upload-errors.js';

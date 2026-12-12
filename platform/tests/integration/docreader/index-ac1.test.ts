@@ -315,6 +315,7 @@ describe.skipIf(!enabled)('X05 AC1 live: Office and PDF files in the document in
         max_rows: 20_000,
         timeout_ms: 60_000,
       },
+      uploads: { max_documents: 100, max_total_bytes: 209_715_200 },
     },
     now: new Date(),
   });

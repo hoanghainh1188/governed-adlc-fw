@@ -116,3 +116,11 @@ export interface DocumentReader {
   /** The reader's version, from its health check. Throws `reader_unavailable`. */
   version(): Promise<string>;
 }
+
+/**
+ * Formats of a document uploaded to a project (task X05 PR 3a, ADR-M89 §2.8, QUESTIONS #785):
+ * Markdown, and every format the reader converts, whatever `knowledge.converted.formats` says
+ * (that list is for the repository's files).
+ */
+export const UPLOADED_DOCUMENT_FORMATS = ['md', ...CONVERTED_FORMATS] as const;
+export type UploadedDocumentFormat = (typeof UPLOADED_DOCUMENT_FORMATS)[number];

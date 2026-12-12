@@ -13,6 +13,7 @@ import { reasonMessage } from '../../apps/api/src/errors/error.filter.js';
 import { localeOf } from '../../apps/api/src/errors/locale.js';
 import { CommandError } from '../../packages/core/src/commands/errors.js';
 import { DbError, TenantGuardError } from '../../packages/core/src/db/errors.js';
+import { ProjectDocumentError } from '../../packages/core/src/knowledge/upload-errors.js';
 import { RegistryError } from '../../packages/core/src/registry/errors.js';
 
 const en = catalogFor('en')!;
@@ -94,6 +95,15 @@ describe('api error catalog', () => {
     [new DbError('conflict', 'x'), 409, 'conflict'],
     [new DbError('permission_denied', 'x'), 500, 'internal'],
     [new TenantGuardError('missing_tenant_filter', 'x'), 500, 'internal'],
+    // X05 PR 3a: uploaded documents (ADR-M89 §2.8).
+    [new ProjectDocumentError('project_not_found', 'x'), 404, 'project_not_found'],
+    [new ProjectDocumentError('forbidden', 'x'), 403, 'forbidden'],
+    [new ProjectDocumentError('document_too_large', 'x'), 413, 'document_refused'],
+    [new ProjectDocumentError('format_not_allowed', 'x'), 422, 'document_refused'],
+    [new ProjectDocumentError('data_class_not_allowed', 'x'), 409, 'document_refused'],
+    [new ProjectDocumentError('ai_record_missing', 'x'), 409, 'ai_record_missing'],
+    [new ProjectDocumentError('document_not_found', 'x'), 404, 'document_not_found'],
+    [new ProjectDocumentError('store_unavailable', 'x'), 503, 'evidence_unavailable'],
     [new Error('SELECT * FROM secrets'), 500, 'internal'],
     ['a string', 500, 'internal'],
   ])('maps %s', (error, status, code) => {

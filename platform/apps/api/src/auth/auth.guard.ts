@@ -280,7 +280,7 @@ function requestPath(request: GuardRequest): string {
   return path.length === 0 ? '/' : path;
 }
 
-function bearerToken(header: string | string[] | undefined): string | undefined {
+export function bearerToken(header: string | string[] | undefined): string | undefined {
   if (typeof header !== 'string') return undefined;
   const match = /^Bearer ([^\s]+)$/.exec(header);
   return match?.[1];

@@ -33,6 +33,17 @@ export interface ApiClientOptions {
 
 type Query = Readonly<Record<string, string | number | undefined>>;
 
+/** X05 PR 3a: a file sent as raw bytes (`application/octet-stream`) with its own headers. */
+export class RawBody {
+  constructor(
+    readonly bytes: Uint8Array,
+    readonly headers: Readonly<Record<string, string>>,
+  ) {}
+}
+
+/** An upload of up to 50 MiB may take longer than a JSON call. */
+export const UPLOAD_TIMEOUT_MS = 300_000;
+
 export class ApiClient {
   constructor(private readonly options: ApiClientOptions) {}
 
@@ -62,6 +73,11 @@ export class ApiClient {
     return this.request('DELETE', path, schema, undefined);
   }
 
+  /** POSTs a file's raw bytes (X05 PR 3a: `adlc docs upload`). */
+  upload<T>(path: string, schema: z.ZodType<T>, body: RawBody, query: Query = {}): Promise<T> {
+    return this.request('POST', path, schema, body, query);
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -80,15 +96,18 @@ export class ApiClient {
       'accept-language': DEFAULT_LOCALE,
       'user-agent': 'sdlc-cli',
     };
-    if (body !== undefined) headers['content-type'] = 'application/json';
+    const raw = body instanceof RawBody;
+    if (raw) Object.assign(headers, body.headers, { 'content-type': 'application/octet-stream' });
+    else if (body !== undefined) headers['content-type'] = 'application/json';
+    const timeoutMs = raw ? UPLOAD_TIMEOUT_MS : (this.options.timeoutMs ?? API_TIMEOUT_MS);
     let response: Response;
     try {
       response = await this.options.fetch(url, {
         method,
         headers,
         redirect: 'manual',
-        signal: AbortSignal.timeout(this.options.timeoutMs ?? API_TIMEOUT_MS),
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(timeoutMs),
+        ...(body === undefined ? {} : { body: raw ? body.bytes : JSON.stringify(body) }),
       });
     } catch (error) {
       throw new ApiCallError(isTimeout(error) ? 'timeout' : 'network');

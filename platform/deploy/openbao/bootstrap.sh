@@ -72,7 +72,9 @@ Commands:
                        api's Evidence Packs, store it at kv/api/evidence and apply it to SeaweedFS
                        as the identity "api-evidence", limited to Read:evidence/proposals/*,
                        Read:evidence/diffs/* (the hash re-check), Read:evidence/packs/* and
-                       Write:evidence/packs/* (E02, ADR-M48). The old key stops working.
+                       Write:evidence/packs/* (E02, ADR-M48), Read and Write:evidence/plans/*
+                       (U10) and Read and Write:evidence/documents/* (X05, ADR-M89 §2.8). The old
+                       key stops working.
                        Prints no secret. Run it again to rotate, then restart sdlc-api.
   api-github-oauth-credentials
                        Ask for an admin token (hidden, from the terminal), then read the GitHub
@@ -90,7 +92,8 @@ Commands:
                        to rotate (paste the new value too; the api reads it within 10 minutes).
   worker-evidence-credentials
                        The same for the worker's release packs at G8: kv/worker/evidence, the
-                       identity "worker-evidence" with the same four rights (E03, ADR-M49). The
+                       identity "worker-evidence" with the same rights (E03, ADR-M49), but only
+                       Read:evidence/documents/* (X05: the index reads uploaded documents). The
                        old key stops working. Prints no secret. Run it again to rotate, then
                        restart sdlc-worker.
   worker-purge-credentials
@@ -857,10 +860,12 @@ s3_credentials() {
 # The SeaweedFS identities that build Evidence Packs: the api's (E02, ADR-M48 §2.2) and the
 # worker's for G8's release pack (E03, ADR-M49 §2.2). Each reads proposals and diffs to re-check
 # their hashes (a deliberate widening: read only, those two prefixes) and reads and writes packs/.
-# pack_evidence_credentials <role: api | worker> <access key prefix, 9 characters> <service>
+# X05 PR 3a (ADR-M89 §2.8): documents uploaded to a project; the api writes and reads them, the
+# worker reads them to index them (the fourth argument).
+# pack_evidence_credentials <role: api | worker> <access key prefix, 9 characters> <service> <more>
 pack_evidence_credentials() {
   s3_credentials "$1" evidence "$2" \
-    'Read:evidence/proposals/*,Read:evidence/diffs/*,Read:evidence/packs/*,Write:evidence/packs/*,Read:evidence/plans/*,Write:evidence/plans/*' "$3"
+    "Read:evidence/proposals/*,Read:evidence/diffs/*,Read:evidence/packs/*,Write:evidence/packs/*,Read:evidence/plans/*,Write:evidence/plans/*$4" "$3"
 }
 
 # The worker's purge identity (E05, ADR-M51 §2.3): deletes every version of evidence files whose
@@ -1058,7 +1063,9 @@ cmd_backup_credentials() {
   say "backup AppRole credentials written to the backup-approle volume, old secret IDs revoked"
 }
 
-cmd_api_evidence_credentials() { pack_evidence_credentials api sdlcapiev sdlc-api; }
+cmd_api_evidence_credentials() {
+  pack_evidence_credentials api sdlcapiev sdlc-api ',Read:evidence/documents/*,Write:evidence/documents/*'
+}
 
 # Every AppRole secret ID in one pass, with one admin token (O05, ADR-M102, runbook T11 §8.1):
 # the five commands doctor watches (`credentials.approle`). An AppRole with no secret ID yet is
@@ -1108,7 +1115,9 @@ cmd_rotate_credentials() {
   [ -n "$renewed" ] || fail "no AppRole has a secret ID here, so nothing was renewed"
   say "secret IDs renewed:$renewed; restart the services named above to log in with them at once (runbook T11 section 8.1)"
 }
-cmd_worker_evidence_credentials() { pack_evidence_credentials worker sdlcwrkev sdlc-worker; }
+cmd_worker_evidence_credentials() {
+  pack_evidence_credentials worker sdlcwrkev sdlc-worker ',Read:evidence/documents/*'
+}
 
 case "$command" in
   status) cmd_status ;;

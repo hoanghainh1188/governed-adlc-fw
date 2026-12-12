@@ -325,6 +325,8 @@ export const projectConfigSchema = z.strictObject({
     evidence_hold_roles: uniqueList(role).min(1),
     // L05 (ADR-M82, QUESTIONS #470): who may create, change, archive and run evaluation plans.
     eval_roles: uniqueList(role).min(1),
+    // X05 PR 3a (ADR-M89 §2.8, QUESTIONS #784): who may upload and remove the project's documents.
+    document_write_roles: uniqueList(role).min(1),
     conflicting_roles: z.array(uniqueList(role).length(2)),
   }),
   agents: z.strictObject({
@@ -357,6 +359,12 @@ export const projectConfigSchema = z.strictObject({
       max_sheets: positiveInt.max(200),
       max_rows: positiveInt.max(1_000_000),
       timeout_ms: positiveInt.min(1000).max(300_000),
+    }),
+    // X05 PR 3a (ADR-M89 §2.8, QUESTIONS #785): documents uploaded to the project. One file stays
+    // within `max_file_bytes` (Markdown) or `converted.max_file_bytes` (Office, PDF).
+    uploads: z.strictObject({
+      max_documents: positiveInt.max(1000),
+      max_total_bytes: positiveInt.max(2 * 1024 * 1024 * 1024),
     }),
   }),
   // X06 (ADR-M108 §2.6): the limits of the code index.

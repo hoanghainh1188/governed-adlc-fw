@@ -477,6 +477,41 @@ export const memoryApproveSchema = z.object({
 });
 export type MemoryApproveView = z.infer<typeof memoryApproveSchema>;
 
+// Documents uploaded to a project (task X05 PR 3a, ADR-M89 §2.8). The name is the uploader's file
+// name, read back from the evidence store; null when it cannot be read.
+export const projectDocumentSchema = z.object({
+  id,
+  name: z.string().max(400).nullable(),
+  sha256: sha64,
+  bytes: z.number().int().min(1),
+  format: code,
+  data_class: code,
+  uploaded_by: id,
+  created_at: time,
+  removed: z.boolean(),
+  removed_at: time.nullable(),
+  removed_by: id.nullable(),
+  last_used_at: time.nullable(),
+  purged: z.boolean(),
+});
+export type ProjectDocumentView = z.infer<typeof projectDocumentSchema>;
+export const projectDocumentListSchema = z.object({
+  project: z.object({ id, slug: code }),
+  documents: z.array(projectDocumentSchema).max(10_000),
+});
+export type ProjectDocumentListView = z.infer<typeof projectDocumentListSchema>;
+export const projectDocumentUploadSchema = z.object({
+  project: z.object({ id, slug: code }),
+  created: z.boolean(),
+  document: projectDocumentSchema,
+});
+export type ProjectDocumentUploadView = z.infer<typeof projectDocumentUploadSchema>;
+export const projectDocumentRemoveSchema = z.object({
+  project: z.object({ id, slug: code }),
+  document: projectDocumentSchema,
+});
+export type ProjectDocumentRemoveView = z.infer<typeof projectDocumentRemoveSchema>;
+
 /** A break-glass grant (H08 PR 3a, ADR-M111 §2.1): codes, IDs, times and links only. */
 export const breakGlassSchema = z.object({
   id,
