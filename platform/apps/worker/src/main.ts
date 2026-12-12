@@ -93,7 +93,14 @@ async function main(): Promise<void> {
   let workerRuns: WorkerRuns | undefined;
   // X04 PR 3a (ADR-M89 §2.1): the index of a project's documents for a `read_documents` tool.
   const knowledge = settings.runs
-    ? await openKnowledge(settings.knowledge, secrets, gitHost, settings.runs.litellmUrl, logger)
+    ? await openKnowledge(
+        settings.knowledge,
+        secrets,
+        gitHost,
+        settings.runs.litellmUrl,
+        logger,
+        settings.docreader,
+      )
     : undefined;
   // The Compose file always names the files; until `openbao:bootstrap worker-credentials` wrote
   // them, the worker starts with runs off instead of failing.

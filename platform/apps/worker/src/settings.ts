@@ -61,6 +61,7 @@ export const WORKER_ENV = {
   anchorSecretPath: 'SDLC_WORKER_ANCHOR_SECRET_PATH',
   knowledgeDbUrl: 'SDLC_WORKER_KNOWLEDGE_DB_URL',
   knowledgeSecretPath: 'SDLC_WORKER_KNOWLEDGE_SECRET_PATH',
+  docreaderUrl: 'SDLC_WORKER_DOCREADER_URL',
   langfuseUrl: 'SDLC_WORKER_LANGFUSE_URL',
   langfuseSecretPath: 'SDLC_WORKER_LANGFUSE_SECRET_PATH',
   langfuseProjectId: 'SDLC_WORKER_LANGFUSE_PROJECT_ID',
@@ -235,6 +236,13 @@ const schema = z.object({
     .string()
     .regex(/^worker\/[A-Za-z0-9_.-]+$/)
     .default('worker/knowledge-db'),
+  // X05 PR 2b (ADR-M114 §2.2): the document reader (profile `knowledge`, internal network
+  // `docreader`), for example `http://docreader:8080`. `off` (default): a project that lists
+  // `knowledge.converted.formats` fails its index (`reader_unavailable`); others are not affected.
+  [WORKER_ENV.docreaderUrl]: z
+    .string()
+    .refine((v) => v === 'off' || isOrigin(v))
+    .default('off'),
   [WORKER_ENV.langfuseUrl]: z
     .string()
     .refine((v) => v === 'off' || isOrigin(v))
@@ -455,6 +463,8 @@ export interface WorkerSettings {
   /** E08: the Langfuse purge; null: `SDLC_WORKER_LANGFUSE_URL=off` (not deployed). */
   readonly langfuse: WorkerLangfuseSettings | null;
   readonly knowledge: WorkerKnowledgeSettings | null;
+  /** X05 PR 2b: the document reader's origin; null: `SDLC_WORKER_DOCREADER_URL=off`. */
+  readonly docreader: { readonly url: string } | null;
 }
 
 export type WorkerSettingsKey =
@@ -617,6 +627,10 @@ export function loadSettings(env: Readonly<Record<string, string | undefined>>):
       v[WORKER_ENV.knowledgeDbUrl] === 'off'
         ? null
         : { url: v[WORKER_ENV.knowledgeDbUrl], secretPath: v[WORKER_ENV.knowledgeSecretPath] },
+    docreader:
+      v[WORKER_ENV.docreaderUrl] === 'off'
+        ? null
+        : { url: new URL(v[WORKER_ENV.docreaderUrl]).origin },
     langfuse:
       v[WORKER_ENV.langfuseUrl] === 'off'
         ? null

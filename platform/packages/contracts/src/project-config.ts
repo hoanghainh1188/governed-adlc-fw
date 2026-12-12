@@ -13,6 +13,7 @@ import type {
   Severity,
 } from './codes.js';
 import type { BreakGlassScope } from './break-glass.js';
+import type { ConvertedFormat } from './document-reader.js';
 import type { EscalationRoute, ResponseLevel, SafeAction } from './escalation.js';
 import type { MemoryMode } from './memory.js';
 
@@ -346,6 +347,25 @@ export interface ProjectConfig {
     readonly chunk_chars: number;
     /** Chunks per embedding request. */
     readonly embed_batch: number;
+    /**
+     * X05 PR 2b (ADR-M114, QUESTIONS #767, #768): Office and PDF files, converted to Markdown by the
+     * document reader, then chunked like Markdown. Off while `formats` is empty.
+     */
+    readonly converted: {
+      readonly formats: readonly ConvertedFormat[];
+      /** A larger file fails the index (`document_too_large`). */
+      readonly max_file_bytes: number;
+      /** Characters of one converted document. */
+      readonly max_chars: number;
+      /** Characters of all converted documents of an index. */
+      readonly max_total_chars: number;
+      /** Sheets of a workbook. */
+      readonly max_sheets: number;
+      /** Non-empty rows of a workbook, over all its sheets. */
+      readonly max_rows: number;
+      /** Time of one conversion. */
+      readonly timeout_ms: number;
+    };
   };
   /** The code index for the tool permission `read_code` (X06, ADR-M108 §2.6). */
   readonly code_index: {

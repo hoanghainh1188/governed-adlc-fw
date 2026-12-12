@@ -8,6 +8,8 @@
 //   touched; an archived project loses every version after the grace period, then its schema.
 // - The tables: only the use and purge dates change, a purge never moves (SDA26); uses are
 //   append-only; no DELETE (grants); a purged index allows a new ready one of the same commit.
+// - X05 PR 2b (migration 0063, QUESTIONS #766, #773): `reader_version` is part of the ready key,
+//   fixed (SDA26) and checked; the table holds codes, IDs, hashes and counts only.
 import crypto from 'node:crypto';
 
 import {
@@ -30,7 +32,9 @@ import {
   type RetentionSettings,
 } from '../../../packages/core/src/retention/pass.js';
 import { seedOtherProject, seedRun, type SeededRun } from '../cost-seed.js';
-import { createTestDatabase, describeDb, tamper, type TestDatabase } from './helpers.js';
+import pg from 'pg';
+
+import { createTestDatabase, describeDb, tamper, urlFor, type TestDatabase } from './helpers.js';
 
 const DAY = 86_400_000;
 const SHA = 'c'.repeat(40);
@@ -41,6 +45,15 @@ const LIMITS = {
   max_chunks: 50,
   chunk_chars: 200,
   embed_batch: 8,
+  converted: {
+    formats: [],
+    max_file_bytes: 1_000_000,
+    max_chars: 100_000,
+    max_total_chars: 200_000,
+    max_sheets: 5,
+    max_rows: 100,
+    timeout_ms: 5000,
+  },
 };
 
 /** `knowledge-db` in memory: versions per project, chunks shared by the project's versions. */
@@ -54,14 +67,16 @@ class MemoryKnowledgeStore implements KnowledgeStore {
   /** Orphan chunk sweeps: project → cut-off. */
   readonly orphanSweeps: { projectId: string; before: Date }[] = [];
 
+  ensureProject(input: { projectId: string }): Promise<void> {
+    if (!this.chunks.has(input.projectId)) this.chunks.set(input.projectId, new Set());
+    return Promise.resolve();
+  }
+
   getConvertedText() {
     return Promise.resolve(undefined);
   }
+
   putConvertedText() {
-    return Promise.resolve();
-  }
-  ensureProject(input: { projectId: string }): Promise<void> {
-    if (!this.chunks.has(input.projectId)) this.chunks.set(input.projectId, new Set());
     return Promise.resolve();
   }
   missingChunks(projectId: string, _model: string, keys: readonly string[]) {
@@ -206,6 +221,7 @@ describeDb('X04 PR 3a: the document index on PostgreSQL', () => {
         gitHost: {
           listPaths: () => Promise.resolve(Object.keys(DOCS)),
           getFileAtCommit: (_ref, path) => Promise.resolve(DOCS[path]!),
+          getFileBytesAtCommit: () => Promise.reject(new Error('not read')),
         },
         store,
         embedder: { embed: (_k, _m, inputs) => Promise.resolve(inputs.map(() => [1, 0])) },
@@ -491,5 +507,126 @@ describeDb('X04 PR 3a: the document index on PostgreSQL', () => {
       }),
     ).rejects.toBeInstanceOf(DbError);
     expect(ready.reused).toBe(false);
+  });
+  it('X05 PR 2b: the reader version is part of the ready key, fixed and checked (#766, #773)', async () => {
+    const w = await world();
+    const VERSION = 'weknora-0.9.1-sdlc.1';
+    let conversions = 0;
+    const withReader = await buildProjectIndex(
+      w.scope,
+      {
+        gitHost: {
+          listPaths: () => Promise.resolve([...Object.keys(DOCS), 'spec/要件.docx']),
+          getFileAtCommit: (_ref, path) => Promise.resolve(DOCS[path]!),
+          getFileBytesAtCommit: () => Promise.resolve(new Uint8Array(Buffer.from('docx bytes'))),
+        },
+        store,
+        embedder: { embed: (_k, _m, inputs) => Promise.resolve(inputs.map(() => [1, 0])) },
+        reader: {
+          version: () => Promise.resolve(VERSION),
+          convert: () => {
+            conversions += 1;
+            return Promise.resolve({
+              markdown: '# 要件\n\n承認者',
+              chars: 10,
+              sheets: 0,
+              rows: 0,
+              reader: VERSION,
+            });
+          },
+        },
+      },
+      {
+        ref: { owner: 'org', name: 'pilot-order-inventory' },
+        projectId: w.projectId,
+        baseSha: SHA,
+        model: 'bge-m3',
+        key: new Redacted('sk-run'),
+        runId: w.runId,
+        intentId: w.intentId,
+        limits: { ...LIMITS, converted: { ...LIMITS.converted, formats: ['docx'] } },
+        now: new Date(),
+      },
+    );
+    expect(conversions).toBe(1);
+    expect(withReader).toMatchObject({ reused: false, documents: 3 });
+    const row = await w.scope.knowledgeIndexes.findReady(
+      w.projectId,
+      SHA,
+      'bge-m3',
+      'docs',
+      VERSION,
+    );
+    expect(row).toMatchObject({ id: withReader.indexId, reader_version: VERSION });
+    // The same commit without converted formats: another key, another row (empty version).
+    expect(await w.scope.knowledgeIndexes.findReady(w.projectId, SHA, 'bge-m3')).toBeUndefined();
+    const plain = await index(w);
+    expect(plain.reused).toBe(false);
+    expect(
+      (await w.scope.knowledgeIndexes.findReady(w.projectId, SHA, 'bge-m3'))?.reader_version,
+    ).toBe('');
+    // A second ready row of the same commit, model and reader version: refused.
+    const row2 = {
+      projectId: w.projectId,
+      baseSha: SHA,
+      model: 'bge-m3',
+      documents: 1,
+      chunks: 1,
+      bytes: 1,
+    };
+    await expect(
+      w.scope.knowledgeIndexes.create({ ...row2, id: crypto.randomUUID(), readerVersion: VERSION }),
+    ).rejects.toBeInstanceOf(DbError);
+    // Another reader version of the same commit: allowed. A version that is not a code: refused.
+    const next = await w.scope.knowledgeIndexes.create({
+      ...row2,
+      id: crypto.randomUUID(),
+      readerVersion: 'weknora-0.9.2-sdlc.1',
+    });
+    expect(next.reader_version).toBe('weknora-0.9.2-sdlc.1');
+    await expect(
+      w.scope.knowledgeIndexes.create({
+        ...row2,
+        id: crypto.randomUUID(),
+        baseSha: 'f'.repeat(40),
+        readerVersion: 'not a code; DROP',
+      }),
+    ).rejects.toThrow();
+    // Fixed after insert: as the table's owner the trigger refuses (SDA26).
+    const owner = new pg.Client({ connectionString: urlFor(t.name) });
+    await owner.connect();
+    try {
+      await expect(
+        owner.query(`UPDATE knowledge_indexes SET reader_version = '' WHERE id = $1`, [
+          withReader.indexId,
+        ]),
+      ).rejects.toMatchObject({ code: 'SDA26' });
+      // R030/R031: the platform's record holds codes, IDs, hashes and counts, never a path or text.
+      const columns = await owner.query<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_name = 'knowledge_indexes' ORDER BY column_name`,
+      );
+      expect(columns.rows.map((r) => r.column_name)).toEqual([
+        'base_sha',
+        'bytes',
+        'chunks',
+        'created_at',
+        'documents',
+        'id',
+        'kind',
+        'last_used_at',
+        'model',
+        'project_id',
+        'purged_at',
+        'reader_version',
+        'tenant_id',
+      ]);
+    } finally {
+      await owner.end();
+    }
+    // Purged here, so the later retention tests of this database do not see these rows.
+    for (const id of [withReader.indexId, plain.indexId, next.id]) {
+      await w.scope.knowledgeIndexes.markPurged(id, new Date());
+    }
   });
 });

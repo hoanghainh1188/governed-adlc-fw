@@ -14,18 +14,24 @@ export interface NewKnowledgeIndex {
   readonly model: string;
   /** X06: `docs` when absent. */
   readonly kind?: KnowledgeIndexKind;
+  /** X05 PR 2b (QUESTIONS #766): the document reader's version; empty when absent. */
+  readonly readerVersion?: string;
   readonly documents: number;
   readonly chunks: number;
   readonly bytes: number;
 }
 
 export class KnowledgeIndexRepository extends TenantRepository {
-  /** The ready (not purged) index of a project's commit, model and kind, if any. */
+  /**
+   * The ready (not purged) index of a project's commit, model, kind and document reader version
+   * (X05 PR 2b: empty when no Office or PDF format is on), if any.
+   */
   findReady(
     projectId: string,
     baseSha: string,
     model: string,
     kind: KnowledgeIndexKind = 'docs',
+    readerVersion = '',
   ): Promise<KnowledgeIndex | undefined> {
     return this.run(
       this.db
@@ -36,12 +42,16 @@ export class KnowledgeIndexRepository extends TenantRepository {
         .where('base_sha', '=', baseSha)
         .where('model', '=', model)
         .where('kind', '=', kind)
+        .where('reader_version', '=', readerVersion)
         .where('purged_at', 'is', null)
         .executeTakeFirst(),
     );
   }
 
-  /** Records a built index; `conflict` when another run recorded the same commit, model and kind. */
+  /**
+   * Records a built index; `conflict` when another run recorded the same commit, model, kind and
+   * reader version.
+   */
   create(input: NewKnowledgeIndex & { readonly id: string }): Promise<KnowledgeIndex> {
     return this.run(
       this.db
@@ -53,6 +63,7 @@ export class KnowledgeIndexRepository extends TenantRepository {
           base_sha: input.baseSha,
           model: input.model,
           kind: input.kind ?? 'docs',
+          reader_version: input.readerVersion ?? '',
           documents: input.documents,
           chunks: input.chunks,
           bytes: input.bytes,

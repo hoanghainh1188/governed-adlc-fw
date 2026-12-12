@@ -1087,6 +1087,11 @@ export interface KnowledgeIndexesTable {
   model: Immutable<string>;
   /** X06 (migration 0051, ADR-M108 §2.5): `docs` or `code`; fixed after insert. */
   kind: ColumnType<KnowledgeIndexKind, KnowledgeIndexKind | undefined, never>;
+  /**
+   * X05 PR 2b (migration 0063, QUESTIONS #766, #773): the document reader's version, empty when no
+   * converted format was on; part of the ready index's key; fixed after insert.
+   */
+  reader_version: ColumnType<string, string | undefined, never>;
   documents: Immutable<number>;
   chunks: Immutable<number>;
   /** bigint; `pg` returns int8 as a string. */
@@ -1987,6 +1992,7 @@ export const TABLE_COLUMNS = {
     'last_used_at',
     'purged_at',
     'kind',
+    'reader_version',
   ]),
   knowledge_index_uses: columns<KnowledgeIndexUsesTable>()([
     'id',

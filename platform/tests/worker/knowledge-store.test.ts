@@ -117,3 +117,52 @@ describe('X04 PR 3a: openKnowledge', () => {
     await opened.close();
   });
 });
+
+describe('X05 PR 2b: the document reader of the worker (ADR-M114 §2.2)', () => {
+  it('is off by default and takes an http origin only', () => {
+    expect(loadSettings({}).docreader).toBeNull();
+    expect(loadSettings({ SDLC_WORKER_DOCREADER_URL: 'off' }).docreader).toBeNull();
+    expect(loadSettings({ SDLC_WORKER_DOCREADER_URL: 'http://docreader:8080' }).docreader).toEqual({
+      url: 'http://docreader:8080',
+    });
+  });
+
+  it.each([
+    'http://user:secret@docreader:8080',
+    'http://docreader:8080/convert',
+    'http://docreader:8080?x=1',
+    'ftp://docreader',
+    'on',
+  ])('refuses %s', (value) => {
+    expect(() => loadSettings({ SDLC_WORKER_DOCREADER_URL: value })).toThrow(SettingsError);
+  });
+
+  it('set → the index gets the reader; off → no reader and a warning', async () => {
+    const on = logger();
+    const withReader = await openKnowledge(
+      settings,
+      reader({ password: PASSWORD }),
+      gitHost,
+      'http://litellm:4000',
+      on.log,
+      { url: 'http://docreader:8080' },
+    );
+    expect(withReader.deps?.reader).toBeDefined();
+    expect(on.lines).toEqual([]);
+    await withReader.close();
+
+    const off = logger();
+    const withoutReader = await openKnowledge(
+      settings,
+      reader({ password: PASSWORD }),
+      gitHost,
+      'http://litellm:4000',
+      off.log,
+    );
+    expect(withoutReader.deps?.reader).toBeUndefined();
+    expect(off.lines.map((l) => (JSON.parse(l) as { event: string }).event)).toEqual([
+      'worker.docreader_off',
+    ]);
+    await withoutReader.close();
+  });
+});

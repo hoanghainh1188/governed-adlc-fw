@@ -334,6 +334,9 @@ importers:
       '@sdlc/adapter-code-treesitter':
         specifier: workspace:*
         version: link:../../packages/adapters/code-treesitter
+      '@sdlc/adapter-docreader':
+        specifier: workspace:*
+        version: link:../../packages/adapters/docreader
       '@sdlc/adapter-evidence-s3':
         specifier: workspace:*
         version: link:../../packages/adapters/evidence-s3

@@ -7,6 +7,7 @@ import {
   BREAK_GLASS_SCOPES,
   CHANGE_FLAGS,
   CONTEXT_CONDENSING_MODES,
+  CONVERTED_FORMATS,
   MEMORY_MODES,
   OVERSIGHT_MODES,
   PROJECT_ROLES,
@@ -346,6 +347,17 @@ export const projectConfigSchema = z.strictObject({
     max_chunks: positiveInt.max(1_000_000),
     chunk_chars: positiveInt.min(200).max(20_000),
     embed_batch: positiveInt.max(256),
+    // X05 PR 2b (ADR-M89 §2.3, ADR-M114, QUESTIONS #767, #768): Office and PDF files, converted by
+    // the document reader. Off while `formats` is empty. The bounds stay inside the reader's own.
+    converted: z.strictObject({
+      formats: uniqueList(z.enum(CONVERTED_FORMATS)).max(CONVERTED_FORMATS.length),
+      max_file_bytes: positiveInt.max(50 * 1024 * 1024),
+      max_chars: positiveInt.min(1000).max(10_000_000),
+      max_total_chars: positiveInt.min(1000).max(50_000_000),
+      max_sheets: positiveInt.max(200),
+      max_rows: positiveInt.max(1_000_000),
+      timeout_ms: positiveInt.min(1000).max(300_000),
+    }),
   }),
   // X06 (ADR-M108 §2.6): the limits of the code index.
   code_index: z.strictObject({

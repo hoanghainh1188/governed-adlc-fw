@@ -4,7 +4,11 @@
 // is off, the worker starts, and a run with a `read_documents` tool fails (`tool_unavailable`).
 // X06 (ADR-M108): the code index lives in the same `knowledge-db` (its own schema per project),
 // parsed with Tree-sitter; it opens and stays off with the document index.
+// X05 PR 2b (ADR-M114): the document reader (`SDLC_WORKER_DOCREADER_URL`) for Office and PDF
+// files. Off: only a project that lists `knowledge.converted.formats` is affected (its index fails
+// with `reader_unavailable`), so the worker starts with a warning.
 import { TreeSitterExtractor } from '@sdlc/adapter-code-treesitter';
+import { HttpDocumentReader } from '@sdlc/adapter-docreader';
 import { PgCodeIndexStore, PgVectorKnowledgeStore } from '@sdlc/adapter-knowledge-pgvector';
 import { LiteLLMEmbedder } from '@sdlc/adapter-model-litellm';
 import type { GitHostAdapter, SecretReader } from '@sdlc/contracts';
@@ -30,6 +34,7 @@ export async function openKnowledge(
   gitHost: GitHostAdapter,
   litellmUrl: string,
   log: PlatformLogger,
+  docreader: { readonly url: string } | null = null,
 ): Promise<OpenedKnowledge> {
   const off: OpenedKnowledge = {
     deps: undefined,
@@ -52,10 +57,19 @@ export async function openKnowledge(
   }
   const url = new URL(settings.url);
   url.password = password.reveal();
+  if (!docreader) {
+    log.log('warn', 'worker.docreader_off', { message: t('worker.start.docreader_off') });
+  }
+  const reader = docreader ? new HttpDocumentReader({ url: docreader.url }) : undefined;
   const store = new PgVectorKnowledgeStore({ connectionString: url.toString() });
   const codeStore = new PgCodeIndexStore({ connectionString: url.toString() });
   return {
-    deps: { gitHost, store, embedder: new LiteLLMEmbedder({ baseUrl: litellmUrl }) },
+    deps: {
+      gitHost,
+      store,
+      embedder: new LiteLLMEmbedder({ baseUrl: litellmUrl }),
+      ...(reader ? { reader } : {}),
+    },
     code: { gitHost, store: codeStore, extractor: new TreeSitterExtractor() },
     close: async () => {
       await Promise.all([store.close(), codeStore.close()]);

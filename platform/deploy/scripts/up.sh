@@ -105,6 +105,12 @@ if [ "${knowledge_on:-no}" = yes ] && [ -z "${SDLC_WORKER_KNOWLEDGE_DB_URL:-}" ]
   SDLC_WORKER_KNOWLEDGE_DB_URL=postgresql://knowledge@knowledge-db:5432/knowledge
   export SDLC_WORKER_KNOWLEDGE_DB_URL
 fi
+# X05 PR 2b (ADR-M114): the document reader comes with the same profile.
+if [ "${knowledge_on:-no}" = yes ] && [ -z "${SDLC_WORKER_DOCREADER_URL:-}" ] &&
+  ! grep -Eq '^SDLC_WORKER_DOCREADER_URL=.+' "$env_file"; then
+  SDLC_WORKER_DOCREADER_URL=http://docreader:8080
+  export SDLC_WORKER_DOCREADER_URL
+fi
 
 # OpenBao's TLS certificates (A10, design/ADR-M63): warn 30 days before they end; never block.
 if ! SDLC_ENV_FILE="$env_file" "$deploy_dir/openbao/tls.sh" check >/dev/null 2>&1; then

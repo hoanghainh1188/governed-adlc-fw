@@ -5,12 +5,22 @@
 // - `buildProjectIndex` with fakes: reuse of a ready index, only missing chunks embedded in
 //   batches, every limit, a truncated tree, an unreadable file, a failed model call (never a
 //   partial index), the race with another run of the same commit, an index purged meanwhile.
+// - X05 PR 2b (ADR-M114, QUESTIONS #766–#773): Office and PDF files with a fake reader: off by
+//   default, converted and hashed by their bytes, the cache, the reader version in the key, each
+//   error code with no index written.
 // The tables and the store: tests/integration/db/knowledge-index.test.ts and
 // tests/integration/knowledge/pgvector-store.test.ts.
 import { GatewayError, LiteLLMEmbedder } from '@sdlc/adapter-model-litellm';
+import { createHash } from 'node:crypto';
+
 import {
+  DocumentReaderError,
   GitHostError,
   KnowledgeError,
+  type ConvertedFormat,
+  type ConvertedText,
+  type ConvertLimits,
+  type DocumentReader,
   type KnowledgeIndexInput,
   type KnowledgeStore,
   type ProjectConfig,
@@ -28,6 +38,7 @@ import {
 import {
   buildProjectIndex,
   type BuildIndexInput,
+  type KnowledgeDeps,
 } from '../../packages/core/src/knowledge/indexer.js';
 
 const KEY = new Redacted('sk-run-key-canary');
@@ -40,6 +51,15 @@ const LIMITS: ProjectConfig['knowledge'] = {
   max_chunks: 50,
   chunk_chars: 200,
   embed_batch: 2,
+  converted: {
+    formats: [],
+    max_file_bytes: 1000,
+    max_chars: 1000,
+    max_total_chars: 2000,
+    max_sheets: 3,
+    max_rows: 50,
+    timeout_ms: 5000,
+  },
 };
 
 describe('chunkMarkdown', () => {
@@ -191,8 +211,15 @@ interface Row {
 }
 
 /** A fake `knowledgeIndexes` repository and store, enough for `buildProjectIndex`. */
-function fakes(files: Record<string, string>, options: { paths?: () => string[] } = {}) {
-  const rowsById = new Map<string, Row>();
+function fakes(
+  files: Record<string, string>,
+  options: { paths?: () => string[]; binary?: Record<string, Uint8Array> } = {},
+) {
+  const binary = options.binary ?? {};
+  const rowsById = new Map<string, Row & { readerVersion: string; baseSha?: string }>();
+  const created: { readerVersion: string | undefined }[] = [];
+  const converted = new Map<string, ConvertedText>();
+  const bytesRead: string[] = [];
   const uses: { indexId: string; runId: string }[] = [];
   const stored = new Map<string, string>();
   const versions: KnowledgeIndexInput[] = [];
@@ -200,14 +227,36 @@ function fakes(files: Record<string, string>, options: { paths?: () => string[] 
   const embedded: string[][] = [];
   let conflictWith: Row | undefined;
   const repo = {
-    findReady: () => Promise.resolve([...rowsById.values()].find((r) => !r.purged)),
-    create: (input: { id: string; documents: number; chunks: number }) => {
+    findReady: (_p: string, baseSha: string, _m: string, _k: string, readerVersion = '') =>
+      Promise.resolve(
+        [...rowsById.values()].find(
+          (r) =>
+            !r.purged &&
+            r.readerVersion === readerVersion &&
+            (r.baseSha === undefined || r.baseSha === baseSha),
+        ),
+      ),
+    create: (input: {
+      id: string;
+      baseSha: string;
+      documents: number;
+      chunks: number;
+      readerVersion?: string;
+    }) => {
+      created.push({ readerVersion: input.readerVersion });
       if (conflictWith) {
-        rowsById.set(conflictWith.id, conflictWith);
+        rowsById.set(conflictWith.id, { readerVersion: '', ...conflictWith });
         conflictWith = undefined;
         return Promise.reject(new DbError('conflict', 'duplicate'));
       }
-      const row = { id: input.id, documents: input.documents, chunks: input.chunks, purged: false };
+      const row = {
+        id: input.id,
+        documents: input.documents,
+        chunks: input.chunks,
+        purged: false,
+        readerVersion: input.readerVersion ?? '',
+        baseSha: input.baseSha,
+      };
       rowsById.set(row.id, row);
       return Promise.resolve(row);
     },
@@ -220,8 +269,6 @@ function fakes(files: Record<string, string>, options: { paths?: () => string[] 
   const scope = { tenantId: '11111111-1111-4111-8111-111111111111', knowledgeIndexes: repo };
   const store: KnowledgeStore = {
     ensureProject: () => Promise.resolve(),
-    getConvertedText: () => Promise.resolve(undefined),
-    putConvertedText: () => Promise.resolve(),
     missingChunks: (_p, _m, keys) => Promise.resolve(keys.filter((k) => !stored.has(k))),
     putChunks: ({ chunks }) => {
       for (const c of chunks) stored.set(c.sha256, c.text);
@@ -238,15 +285,33 @@ function fakes(files: Record<string, string>, options: { paths?: () => string[] 
     listIndexVersions: () => Promise.resolve([]),
     deleteOrphanChunks: () => Promise.resolve(0),
     dropProject: () => Promise.resolve(),
+    getConvertedText: (key) =>
+      Promise.resolve(converted.get(`${key.fileSha256}/${key.format}/${key.readerVersion}`)),
+    putConvertedText: (input) => {
+      const k = `${input.fileSha256}/${input.format}/${input.readerVersion}`;
+      if (!converted.has(k)) {
+        converted.set(k, { markdown: input.markdown, sheets: input.sheets, rows: input.rows });
+      }
+      return Promise.resolve();
+    },
     close: () => Promise.resolve(),
   };
-  const deps = {
+  const deps: KnowledgeDeps & { gitHost: { getFileBytesAtCommit: unknown } } = {
     gitHost: {
-      listPaths: () => Promise.resolve(options.paths ? options.paths() : Object.keys(files)),
+      listPaths: () =>
+        Promise.resolve(
+          options.paths ? options.paths() : [...Object.keys(files), ...Object.keys(binary)],
+        ),
       getFileAtCommit: (_ref: unknown, path: string) =>
         path in files
           ? Promise.resolve(files[path]!)
           : Promise.reject(new GitHostError('not_found')),
+      getFileBytesAtCommit: (_ref: unknown, path: string) => {
+        bytesRead.push(path);
+        return path in binary
+          ? Promise.resolve(binary[path]!)
+          : Promise.reject(new GitHostError('not_found'));
+      },
     },
     store,
     embedder: {
@@ -265,6 +330,9 @@ function fakes(files: Record<string, string>, options: { paths?: () => string[] 
     versions,
     deleted,
     embedded,
+    created,
+    converted,
+    bytesRead,
     conflictOnce: (row: Row) => {
       conflictWith = row;
     },
@@ -390,5 +458,255 @@ describe('buildProjectIndex', () => {
     await expect(
       buildProjectIndex(off.scope, { ...off.deps, store: undefined }, input()),
     ).rejects.toMatchObject({ code: 'store_unavailable' });
+  });
+});
+
+/** A fake document reader: `<format>:` + the file's text, as Markdown; counts its calls. */
+function fakeReader(
+  options: {
+    version?: string;
+    answerVersion?: string;
+    fail?: Error;
+    versionFails?: boolean;
+    sheets?: number;
+    rows?: number;
+  } = {},
+) {
+  const calls: { format: ConvertedFormat; limits: ConvertLimits }[] = [];
+  let versionCalls = 0;
+  const reader: DocumentReader = {
+    version: () => {
+      versionCalls += 1;
+      return options.versionFails
+        ? Promise.reject(new DocumentReaderError('reader_unavailable'))
+        : Promise.resolve(options.version ?? 'weknora-0.9.1-sdlc.1');
+    },
+    convert: (format, bytes, limits) => {
+      calls.push({ format, limits });
+      if (options.fail) return Promise.reject(options.fail);
+      const markdown = `# ${format}\n\n${Buffer.from(bytes).toString('utf8')}`;
+      return Promise.resolve({
+        markdown,
+        chars: markdown.length,
+        sheets: options.sheets ?? 0,
+        rows: options.rows ?? 0,
+        reader: options.answerVersion ?? options.version ?? 'weknora-0.9.1-sdlc.1',
+      });
+    },
+  };
+  return { reader, calls, versionCalls: () => versionCalls };
+}
+
+const bytes = (text: string) => new Uint8Array(Buffer.from(text, 'utf8'));
+const OFFICE = {
+  'spec/要件定義書.docx': bytes('承認者: 部長'),
+  'minutes.PDF': bytes('在庫は先入れ先出し'),
+  'deck.pptx': bytes('not listed'),
+};
+const ON = (
+  formats: ConvertedFormat[],
+  over: Partial<ProjectConfig['knowledge']['converted']> = {},
+) => ({ ...LIMITS, converted: { ...LIMITS.converted, formats, ...over } });
+
+describe('buildProjectIndex with Office and PDF files (X05 PR 2b)', () => {
+  it('off by default: the reader is never asked and no Office file is read (X04 unchanged)', async () => {
+    const f = fakes(DOCS, { binary: OFFICE });
+    const r = fakeReader();
+    const built = await buildProjectIndex(f.scope, { ...f.deps, reader: r.reader }, input());
+    expect(built).toMatchObject({ reused: false, documents: 2 });
+    expect(r.versionCalls()).toBe(0);
+    expect(r.calls).toEqual([]);
+    expect(f.bytesRead).toEqual([]);
+    expect(f.created).toEqual([{ readerVersion: '' }]);
+    // Without a reader at all, a project with no format listed is not affected.
+    const g = fakes(DOCS, { binary: OFFICE });
+    await expect(buildProjectIndex(g.scope, g.deps, input())).resolves.toMatchObject({
+      documents: 2,
+    });
+  });
+
+  it('converts the listed formats, chunks them like Markdown, hashes the file bytes (#772)', async () => {
+    const f = fakes(DOCS, { binary: OFFICE });
+    const r = fakeReader();
+    const built = await buildProjectIndex(
+      f.scope,
+      { ...f.deps, reader: r.reader },
+      input({ limits: ON(['docx', 'pdf']) }),
+    );
+    expect(built).toMatchObject({ reused: false, documents: 4 });
+    const docs = f.versions[0]!.documents;
+    expect(docs.map((d) => d.path)).toEqual([
+      'README.md',
+      'docs/a.md',
+      'minutes.PDF',
+      'spec/要件定義書.docx',
+    ]);
+    const docx = docs.find((d) => d.path.endsWith('.docx'))!;
+    expect(docx.contentSha256).toBe(
+      createHash('sha256').update(OFFICE['spec/要件定義書.docx']).digest('hex'),
+    );
+    expect(f.versions[0]!.readerVersion).toBe('weknora-0.9.1-sdlc.1');
+    expect(f.created).toEqual([{ readerVersion: 'weknora-0.9.1-sdlc.1' }]);
+    expect(f.embedded.flat()).toContain('# docx\n\n承認者: 部長');
+    expect(f.bytesRead.sort()).toEqual(['minutes.PDF', 'spec/要件定義書.docx']);
+    expect(r.calls.map((c) => c.format).sort()).toEqual(['docx', 'pdf']);
+    expect(r.calls[0]!.limits).toEqual({
+      maxChars: 1000,
+      maxSheets: 3,
+      maxRows: 50,
+      timeoutMs: 5000,
+    });
+    // Each converted text is cached by file hash, format and reader version (#771).
+    expect([...f.converted.keys()].every((k) => k.endsWith('/weknora-0.9.1-sdlc.1'))).toBe(true);
+    expect(f.converted.size).toBe(2);
+  });
+
+  it('a cached text is not converted again; a new reader version builds a new index', async () => {
+    const f = fakes(DOCS, { binary: OFFICE });
+    const r = fakeReader();
+    const deps = { ...f.deps, reader: r.reader };
+    const first = await buildProjectIndex(f.scope, deps, input({ limits: ON(['docx']) }));
+    expect(r.calls).toHaveLength(1);
+    // Same commit, same reader: the ready index is reused.
+    const again = await buildProjectIndex(
+      f.scope,
+      deps,
+      input({ runId: 'r2', limits: ON(['docx']) }),
+    );
+    expect(again).toEqual({ ...first, reused: true });
+    // A new commit with the same file: the cache answers, the reader converts nothing.
+    const next = await buildProjectIndex(
+      f.scope,
+      deps,
+      input({ baseSha: 'c'.repeat(40), runId: 'r3', limits: ON(['docx']) }),
+    );
+    expect(next.reused).toBe(false);
+    expect(r.calls).toHaveLength(1);
+    // A new reader version on the same commit: another key (#766), converted again.
+    const upgraded = fakeReader({ version: 'weknora-0.9.2-sdlc.1' });
+    const rebuilt = await buildProjectIndex(
+      f.scope,
+      { ...f.deps, reader: upgraded.reader },
+      input({ runId: 'r4', limits: ON(['docx']) }),
+    );
+    expect(rebuilt.reused).toBe(false);
+    expect(rebuilt.indexId).not.toBe(first.indexId);
+    expect(upgraded.calls).toHaveLength(1);
+    expect(f.created.at(-1)).toEqual({ readerVersion: 'weknora-0.9.2-sdlc.1' });
+  });
+
+  it('a listed format with no such file still puts the reader version in the key (#773)', async () => {
+    const f = fakes(DOCS);
+    const r = fakeReader();
+    await buildProjectIndex(
+      f.scope,
+      { ...f.deps, reader: r.reader },
+      input({ limits: ON(['xlsx']) }),
+    );
+    expect(r.versionCalls()).toBe(1);
+    expect(r.calls).toEqual([]);
+    expect(f.created).toEqual([{ readerVersion: 'weknora-0.9.1-sdlc.1' }]);
+  });
+
+  const refused = async (
+    code: string,
+    setup: {
+      reader?: DocumentReader;
+      limits?: ProjectConfig['knowledge'];
+      binary?: Record<string, Uint8Array>;
+    },
+  ) => {
+    const f = fakes(DOCS, { binary: setup.binary ?? OFFICE });
+    const deps = setup.reader ? { ...f.deps, reader: setup.reader } : f.deps;
+    const error = await buildProjectIndex(
+      f.scope,
+      deps,
+      input({ limits: setup.limits ?? ON(['docx', 'pdf']) }),
+    ).catch((e: unknown) => e);
+    expect(error).toEqual(new KnowledgeError(code as never));
+    // Never a partial index (#769): nothing embedded, no version, no row, no use.
+    expect(f.embedded).toEqual([]);
+    expect(f.versions).toEqual([]);
+    expect(f.created).toEqual([]);
+    expect(f.uses).toEqual([]);
+    return f;
+  };
+
+  it('fails with reader_unavailable: no reader, no answer, another version, a broken reader', async () => {
+    await refused('reader_unavailable', {});
+    await refused('reader_unavailable', { reader: fakeReader({ versionFails: true }).reader });
+    await refused('reader_unavailable', {
+      reader: fakeReader({ answerVersion: 'weknora-0.9.2-sdlc.1' }).reader,
+    });
+    await refused('reader_unavailable', {
+      reader: fakeReader({ fail: new Error('socket hang up') }).reader,
+    });
+    await refused('reader_unavailable', {
+      reader: fakeReader({ fail: new DocumentReaderError('reader_unavailable') }).reader,
+    });
+  });
+
+  it('fails with document_unreadable when the reader cannot read a file (#769)', async () => {
+    await refused('document_unreadable', {
+      reader: fakeReader({ fail: new DocumentReaderError('document_unreadable', 'encrypted') })
+        .reader,
+    });
+  });
+
+  it('fails with document_too_large over each limit of knowledge.converted', async () => {
+    // The reader's own refusal.
+    await refused('document_too_large', {
+      reader: fakeReader({ fail: new DocumentReaderError('document_too_large', 'too_many_rows') })
+        .reader,
+    });
+    // Bytes of a file: refused before the reader is called.
+    const r = fakeReader();
+    await refused('document_too_large', {
+      reader: r.reader,
+      binary: { 'big.docx': new Uint8Array(1001) },
+    });
+    expect(r.calls).toEqual([]);
+    // Characters in total, sheets and rows checked again on the reader's answer.
+    await refused('document_too_large', {
+      reader: fakeReader().reader,
+      limits: ON(['docx', 'pdf'], { max_total_chars: 20 }),
+    });
+    await refused('document_too_large', {
+      reader: fakeReader({ sheets: 4 }).reader,
+    });
+    await refused('document_too_large', {
+      reader: fakeReader({ rows: 51 }).reader,
+    });
+  });
+
+  it('checks a cached text against the limits of today', async () => {
+    const f = fakes(DOCS, { binary: OFFICE });
+    const r = fakeReader();
+    const deps = { ...f.deps, reader: r.reader };
+    await buildProjectIndex(f.scope, deps, input({ limits: ON(['docx']) }));
+    const lower = ON(['docx'], { max_chars: 5 });
+    await expect(
+      buildProjectIndex(f.scope, deps, input({ baseSha: 'd'.repeat(40), limits: lower })),
+    ).rejects.toEqual(new KnowledgeError('document_too_large'));
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it('fails with file_unreadable when the host cannot give the bytes', async () => {
+    const f = fakes(DOCS, { paths: () => ['README.md', 'gone.docx'] });
+    await expect(
+      buildProjectIndex(
+        f.scope,
+        { ...f.deps, reader: fakeReader().reader },
+        input({ limits: ON(['docx']) }),
+      ),
+    ).rejects.toEqual(new KnowledgeError('file_unreadable'));
+    expect(f.versions).toEqual([]);
+  });
+
+  it('counts converted files against max_files', async () => {
+    await refused('too_many_files', {
+      reader: fakeReader().reader,
+      limits: { ...ON(['docx', 'pdf']), max_files: 3 },
+    });
   });
 });

@@ -356,6 +356,20 @@ knowledge:
   max_chunks: 2000
   chunk_chars: 2000
   embed_batch: 32
+  # Task X05 PR 2b, ADR-M114, QUESTIONS #767, #768: Word, Excel, PowerPoint and PDF files at the
+  # base commit, turned into Markdown by the document reader (`docreader`, profile `knowledge`),
+  # then chunked and embedded as above. Off while `formats` is empty; list `docx`, `xlsx`, `pptx`
+  # or `pdf` to turn a format on. A file over a limit, or one the reader cannot read, fails the run
+  # (`tool_unavailable`). Limits: bytes per file, characters per converted document and in total,
+  # sheets and rows per workbook, time per file.
+  converted:
+    formats: []
+    max_file_bytes: 20971520
+    max_chars: 2000000
+    max_total_chars: 5000000
+    max_sheets: 20
+    max_rows: 20000
+    timeout_ms: 30000
 
 code_index:
   # Task X06, ADR-M108 §2.6: the index of a project's source files (TypeScript, JavaScript, Vue,

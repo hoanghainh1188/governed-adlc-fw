@@ -62,6 +62,7 @@ import { migration0059AuthTenantLookups } from './0059-auth-tenant-lookups.js';
 import { migration0060RowLevelSecurity } from './0060-row-level-security.js';
 import { migration0061BreakGlass } from './0061-break-glass.js';
 import { migration0062UploadedPlans } from './0062-uploaded-plans.js';
+import { migration0063KnowledgeReaderVersion } from './0063-knowledge-reader-version.js';
 import type { SqlMigration } from './define.js';
 
 export const MIGRATIONS: Readonly<Record<string, SqlMigration>> = {
@@ -127,4 +128,5 @@ export const MIGRATIONS: Readonly<Record<string, SqlMigration>> = {
   '0060-row-level-security': migration0060RowLevelSecurity,
   '0061-break-glass': migration0061BreakGlass,
   '0062-uploaded-plans': migration0062UploadedPlans,
+  '0063-knowledge-reader-version': migration0063KnowledgeReaderVersion,
 };

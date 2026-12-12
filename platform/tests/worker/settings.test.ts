@@ -66,6 +66,7 @@ describe('worker settings', () => {
       langfuse: null,
       // X04 PR 3a: off unless up.sh (profile knowledge) or .env sets it.
       knowledge: null,
+      docreader: null,
     });
   });
 
