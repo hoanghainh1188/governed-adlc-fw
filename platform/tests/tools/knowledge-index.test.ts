@@ -8,6 +8,8 @@
 // - X05 PR 2b (ADR-M114, QUESTIONS #766–#773): Office and PDF files with a fake reader: off by
 //   default, converted and hashed by their bytes, the cache, the reader version in the key, each
 //   error code with no index written.
+// - X15 (ADR-M89 §2.3, QUESTIONS #776–#777): a paragraph longer than `chunk_chars` splits at line
+//   ends, so a table row stays whole while it fits; only a longer line is cut, by code points.
 // The tables and the store: tests/integration/db/knowledge-index.test.ts and
 // tests/integration/knowledge/pgvector-store.test.ts.
 import { GatewayError, LiteLLMEmbedder } from '@sdlc/adapter-model-litellm';
@@ -88,6 +90,49 @@ describe('chunkMarkdown', () => {
     for (const chunk of chunkMarkdown('a b c\n\n'.repeat(100), 30)) {
       expect(chunk.length).toBeLessThanOrEqual(30);
     }
+  });
+
+  it('splits a long paragraph at line ends: a row is never cut while it fits (X15 AC1)', () => {
+    const rows = Array.from(
+      { length: 12 },
+      (_, i) => `A: ${i + 1},B: 倉庫コード${i},G: TKY, OSK, FKO`,
+    );
+    const sheet = rows.join('\n');
+    const chunks = chunkMarkdown(sheet, 100);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect([...chunk].length).toBeLessThanOrEqual(100);
+      for (const line of chunk.split('\n')) expect(rows).toContain(line);
+    }
+    expect(chunks.join('\n')).toBe(sheet);
+    // Lines are packed as many as fit, in order.
+    expect(chunkMarkdown('aaa\nbbb\nccc\nddd', 8)).toEqual(['aaa\nbbb', 'ccc\nddd']);
+  });
+
+  it('cuts only a line longer than the size, by code points (X15 AC1)', () => {
+    expect(chunkMarkdown(`ab\n${'x'.repeat(12)}\ncd\nef`, 5)).toEqual([
+      'ab',
+      'xxxxx',
+      'xxxxx',
+      'xx',
+      'cd\nef',
+    ]);
+    // A surrogate pair counts as one character and is never split.
+    const astral = '𠮷'.repeat(7);
+    expect(chunkMarkdown(astral, 3)).toEqual(['𠮷𠮷𠮷', '𠮷𠮷𠮷', '𠮷']);
+    expect(chunkMarkdown('𠮷𠮷\n\nab', 6)).toEqual(['𠮷𠮷\n\nab']);
+  });
+
+  it('keeps headings and CRLF rules for long paragraphs (X15 AC4)', () => {
+    const text = '# Sheet\r\nrow 1\r\nrow 2\r\nrow 3\r\n## Next\r\nrow 4\r\nrow 5';
+    expect(chunkMarkdown(text, 13)).toEqual([
+      '# Sheet\nrow 1',
+      'row 2\nrow 3',
+      '## Next\nrow 4',
+      'row 5',
+    ]);
+    // A paragraph that fits is unchanged, so its chunk key stays the same (X15 AC3).
+    expect(chunkMarkdown('# A\n\none\ntwo', 200)).toEqual(['# A\n\none\ntwo']);
   });
 
   it('keys a chunk by model and text; reads Markdown files only', () => {

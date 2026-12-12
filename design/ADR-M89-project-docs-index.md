@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| Status | **Accepted** (the repository owner, 2026-10-23, with D-05 1.58; task X04 PR 3a). Version 1.1 (§2.7, task X04 PR 3b) records the answers to QUESTIONS #540–#544 (the repository owner, 2026-10-24). Version 1.2 (§2.1–§2.4, task X05 PR 2b) adds Office and PDF files as built, with QUESTIONS #771–#773 (Harry, 2026-12-12) |
+| Status | **Accepted** (the repository owner, 2026-10-23, with D-05 1.58; task X04 PR 3a). Version 1.1 (§2.7, task X04 PR 3b) records the answers to QUESTIONS #540–#544 (the repository owner, 2026-10-24). Version 1.2 (§2.1–§2.4, task X05 PR 2b) adds Office and PDF files as built, with QUESTIONS #771–#773 (Harry, 2026-12-12). Version 1.3 (§2.3, task X15) splits a long paragraph at line ends, with QUESTIONS #776–#777 (Harry, 2026-12-12) |
 | Date | 2026-10-23 |
 | Decided by | The repository owner (X04 PR 3 plan approved on 2026-10-23: QUESTIONS #533–#539) |
 | Related | D-08 X04 AC1–AC5; D-02 FR-33, FR-44, NFR-03; D-05 §6.1, §6.4, §6.5, §6.6; D-07 §4–§5; ADR-M51 (retention), ADR-M59 §5 (K01 limits), ADR-M69 (tool register, accepted), ADR-M87 (MCP gateway, accepted); runbook T11 §5o; design/QUESTIONS.md #531–#544 |
@@ -37,6 +37,9 @@ Codes, IDs, hashes, counts and dates only:
 - **When.** In the worker's run preparation, after G4, for each grant with the permission `read_documents`, once the run's key is issued and before the secrets are wrapped. A ready index of the same base commit and model is reused (`last_used_at`, a new use).
 - **What.** The Markdown files (`*.md`, `*.markdown`) at the run's `base_sha`, read through the Git host adapter (`listPaths`, `getFileAtCommit`), outside the sandbox. A commit the host lists only in part fails (`tree_truncated`), as at G4.
 - **Chunks.** Split at Markdown headings, then at paragraphs, to at most `knowledge.chunk_chars` characters. A chunk's key is the SHA-256 of the model and its text: only new chunks are embedded.
+  - A paragraph longer than `knowledge.chunk_chars` is split at line ends: as many whole lines as fit go into one chunk, in order. Only a line that alone is longer than the limit is cut inside the line. So a table row, one line of a converted sheet or a Markdown table, is never split while it fits (version 1.3, task X15). A chunk that continues a table does not repeat the table's header line (QUESTIONS #776).
+  - Characters are code points, as the reader and the converted limits count them; a cut never splits a surrogate pair (QUESTIONS #777).
+  - Markdown files and converted files use the same rule.
 - **Embeddings.** Through LiteLLM with the **run's own virtual key** (its labels: tenant, project, intent, run, gate G4, agent, data class), so the cost counts for the run (R027). The model is the tool's `model_ref` in the register; it must be one of the contract's `allowed_models`, which G4 already checked for the data class (D-07 §4: `client_restricted` only with a self-hosted model, `prohibited` never). The first model is a self-hosted `bge-m3`.
 - **Limits** (configuration `knowledge.*`): files, bytes per file, total bytes, chunks, chunk size, embedding batch. A repository over a limit, a file the host cannot read, a model call that fails: the run is cancelled (`tool_unavailable`). A run never gets a partial index.
 - The run preparation has 5 minutes (`prepareRun`): the limits keep a first index within it; later runs reuse their chunks.
@@ -101,3 +104,4 @@ A pass of the retention loop, after the evidence and the Langfuse passes, per pr
 | 1.0 | 2026-10-23 | Harry | Accepted, with D-05 1.58 |
 | 1.1 | 2026-10-24 | Claude (task X04 PR 3b) | §2.7: the tool, its per-run login (one OpenBao role per run), its model key, the handoff, the service network and `knowledge_read`, as answered in QUESTIONS #540–#544 (the repository owner, 2026-10-24); with D-05 1.59 |
 | 1.2 | 2026-12-12 | Claude (task X05 PR 2b) | §2.1–§2.4: Office and PDF files converted by the document reader, the cache `converted_texts`, the reader version in the ready key, the content hash of the bytes, the new error codes and their limits (QUESTIONS #771–#774, Harry, 2026-12-12); with D-05 1.78 |
+| 1.3 | 2026-12-12 | Claude (task X15) | §2.3: a paragraph longer than `knowledge.chunk_chars` is split at line ends, so a table row stays whole while it fits; chunk sizes are code points; no header line is repeated (QUESTIONS #776–#777, Harry, 2026-12-12) |
