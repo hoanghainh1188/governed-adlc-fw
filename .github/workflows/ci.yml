@@ -606,7 +606,10 @@ jobs:
             {
               echo "### trivy image $image: $TRIVY_REPORT_SEVERITY and $TRIVY_BLOCK_SEVERITY findings (only $TRIVY_BLOCK_SEVERITY blocks)"
               echo '```text'
-              cat "$RUNNER_TEMP/trivy-image.txt"
+              # The job summary holds at most 1 MiB in all: each image's table is cut at 120 kB (the
+              # full table goes to the step log), or GitHub drops the whole summary.
+              head -c 120000 "$RUNNER_TEMP/trivy-image.txt"
+              cat "$RUNNER_TEMP/trivy-image.txt" >&2
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           done
