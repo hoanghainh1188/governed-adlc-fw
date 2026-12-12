@@ -4,6 +4,7 @@
 // character count are bounded by the request's limits. Nothing of a document is logged here.
 import {
   DOCUMENT_READER_REASONS,
+  charCount,
   DocumentReaderError,
   type ConvertedDocument,
   type ConvertedFormat,
@@ -150,7 +151,8 @@ export class HttpDocumentReader implements DocumentReader {
     const sheets = count(body.sheets);
     const rows = count(body.rows);
     // The reader's own limits are checked again: a reader that ignores them is not trusted.
-    if (chars !== markdown.length) throw new DocumentReaderError('reader_unavailable');
+    // Code points, as the reader counts them (Python `len`), never UTF-16 units.
+    if (chars !== charCount(markdown)) throw new DocumentReaderError('reader_unavailable');
     if (chars > limits.maxChars)
       throw new DocumentReaderError('document_too_large', 'too_many_chars');
     if (sheets > limits.maxSheets) {
