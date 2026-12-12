@@ -2,11 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- **X05 spike: document readers for Office and PDF files** (ADR-M114, accepted; `platform/spikes/docreader/`). Four readers (WeKnora's parsers, MarkItDown, Docling, Apache Tika) on fictional Japanese and English Word, Excel, PowerPoint and PDF files, with X04's own search. Decision: WeKnora's parsers in our own trimmed image (no CRITICAL vulnerability on a current base); the next X05 pull requests read Office and PDF files in the repository, then uploaded files (QUESTIONS #761–#765). Nothing that runs changes.
+
 ### Fixed
 - **CI scan red since 2026-12-01: `cross-spawn` 7.0.6 → 7.1.2** (CVE-2026-137199, CRITICAL, command injection on Windows when spawning batch files). Only a development dependency of ESLint; the lock file changes, `package.json` does not. No platform image or the CLI package bundles it.
 
 ### Upgrade notes
-- None: this change only touches a development dependency.
+- None: the `cross-spawn` change only touches a development dependency, and the X05 spike adds documents and throw-away scripts only.
 
 ## [0.18.0] - 2026-11-22
 

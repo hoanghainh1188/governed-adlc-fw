@@ -1,0 +1,185 @@
+{
+  "apache_tika_4.3.0-1": {
+    "all": {
+      "CRITICAL": 0,
+      "HIGH": 5,
+      "MEDIUM": 116,
+      "LOW": 6,
+      "UNKNOWN": 6
+    },
+    "os_packages": {
+      "CRITICAL": 0,
+      "HIGH": 5,
+      "MEDIUM": 115,
+      "LOW": 6,
+      "UNKNOWN": 0
+    },
+    "language_packages": {
+      "CRITICAL": 0,
+      "HIGH": 0,
+      "MEDIUM": 1,
+      "LOW": 0,
+      "UNKNOWN": 6
+    },
+    "critical_with_fix": 0,
+    "critical": [],
+    "licences": {
+      "reciprocal": [
+        "jakarta.annotation:jakarta.annotation-api (EPL-2.0)",
+        "jakarta.servlet:jakarta.servlet-api (EPL-2.0)",
+        "jakarta.ws.rs:jakarta.ws.rs-api (EPL-2.0)",
+        "org.apache.tika:tika-server-standard (EPL-2.0)",
+        "org.apache.tika:tika-server-standard (MPL-1.1)",
+        "org.codelibs:jhighlight (CDDL-1.0)",
+        "org.eclipse.jetty.ee11:jetty-ee11-servlet (EPL-2.0)",
+        "org.eclipse.jetty.http2:jetty-http2-common (EPL-2.0)",
+        "org.eclipse.jetty.http2:jetty-http2-hpack (EPL-2.0)",
+        "org.eclipse.jetty.http2:jetty-http2-server (EPL-2.0)",
+        "org.eclipse.jetty:jetty-http (EPL-2.0)",
+        "org.eclipse.jetty:jetty-io (EPL-2.0)",
+        "org.eclipse.jetty:jetty-security (EPL-2.0)",
+        "org.eclipse.jetty:jetty-server (EPL-2.0)",
+        "org.eclipse.jetty:jetty-session (EPL-2.0)",
+        "org.eclipse.jetty:jetty-util (EPL-2.0)"
+      ],
+      "restricted": [
+        "jakarta.annotation:jakarta.annotation-api (GPL-2.0-with-classpath-exception)",
+        "jakarta.servlet:jakarta.servlet-api (GPL-2.0-with-classpath-exception)",
+        "jakarta.ws.rs:jakarta.ws.rs-api (GPL-2.0-with-classpath-exception)",
+        "org.apache.tika:tika-server-standard (GPL-2.0-with-classpath-exception)",
+        "org.codelibs:jhighlight (LGPL-2.1-or-later)"
+      ]
+    }
+  },
+  "quay.io_docling-project_docling-serve-cpu_v1.42.0": {
+    "all": {
+      "CRITICAL": 0,
+      "HIGH": 18,
+      "MEDIUM": 18,
+      "LOW": 2,
+      "UNKNOWN": 0
+    },
+    "os_packages": {
+      "CRITICAL": 0,
+      "HIGH": 0,
+      "MEDIUM": 0,
+      "LOW": 0,
+      "UNKNOWN": 0
+    },
+    "language_packages": {
+      "CRITICAL": 0,
+      "HIGH": 18,
+      "MEDIUM": 18,
+      "LOW": 2,
+      "UNKNOWN": 0
+    },
+    "critical_with_fix": 0,
+    "critical": [],
+    "licences": {
+      "reciprocal": [
+        "certifi (MPL-2.0)",
+        "org.javassist:javassist (MPL-1.1)",
+        "tqdm (MPL-2.0 AND MIT)"
+      ],
+      "restricted": [
+        "autocommand (LGPL-3.0-only)",
+        "org.javassist:javassist (LGPL-2.1-only)",
+        "paramiko (LGPL-2.1-only)",
+        "python-bidi (LGPL-2.1-only)",
+        "ray-haproxy (GPL-2.0-only)"
+      ]
+    }
+  },
+  "x05-spike-docreader-trixie": {
+    "all": {
+      "CRITICAL": 0,
+      "HIGH": 56,
+      "MEDIUM": 89,
+      "LOW": 90,
+      "UNKNOWN": 17
+    },
+    "os_packages": {
+      "CRITICAL": 0,
+      "HIGH": 56,
+      "MEDIUM": 84,
+      "LOW": 89,
+      "UNKNOWN": 17
+    },
+    "language_packages": {
+      "CRITICAL": 0,
+      "HIGH": 0,
+      "MEDIUM": 5,
+      "LOW": 1,
+      "UNKNOWN": 0
+    },
+    "critical_with_fix": 0,
+    "critical": [],
+    "licences": {
+      "reciprocal": ["certifi (MPL-2.0)"]
+    }
+  },
+  "x05-spike-docreader": {
+    "all": {
+      "CRITICAL": 7,
+      "HIGH": 109,
+      "MEDIUM": 179,
+      "LOW": 129,
+      "UNKNOWN": 17
+    },
+    "os_packages": {
+      "CRITICAL": 2,
+      "HIGH": 85,
+      "MEDIUM": 160,
+      "LOW": 128,
+      "UNKNOWN": 17
+    },
+    "language_packages": {
+      "CRITICAL": 5,
+      "HIGH": 24,
+      "MEDIUM": 19,
+      "LOW": 1,
+      "UNKNOWN": 0
+    },
+    "critical_with_fix": 5,
+    "critical": [
+      "CVE-2023-45853 zlib1g",
+      "CVE-2025-7458 libsqlite3-0",
+      "CVE-2026-112393 pillow",
+      "CVE-2026-112398 pillow",
+      "CVE-2026-112403 pillow",
+      "CVE-2026-112900 pillow",
+      "CVE-2026-96639 pillow"
+    ],
+    "licences": {
+      "reciprocal": ["certifi (MPL-2.0)"]
+    }
+  },
+  "x05-spike-markitdown": {
+    "all": {
+      "CRITICAL": 2,
+      "HIGH": 85,
+      "MEDIUM": 165,
+      "LOW": 129,
+      "UNKNOWN": 17
+    },
+    "os_packages": {
+      "CRITICAL": 2,
+      "HIGH": 85,
+      "MEDIUM": 160,
+      "LOW": 128,
+      "UNKNOWN": 17
+    },
+    "language_packages": {
+      "CRITICAL": 0,
+      "HIGH": 0,
+      "MEDIUM": 5,
+      "LOW": 1,
+      "UNKNOWN": 0
+    },
+    "critical_with_fix": 0,
+    "critical": ["CVE-2023-45853 zlib1g", "CVE-2025-7458 libsqlite3-0"],
+    "licences": {
+      "reciprocal": ["certifi (MPL-2.0)"]
+    }
+  }
+}
