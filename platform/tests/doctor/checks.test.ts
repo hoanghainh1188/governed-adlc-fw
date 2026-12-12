@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { decide } from '../../deploy/alerts/src/decide.js';
 import { evaluate } from '../../deploy/doctor/src/checks/index.js';
+import { findLogEvents } from '../../deploy/doctor/src/logs.js';
 import {
   isTrialProject,
   parseAppRole,
@@ -575,6 +576,19 @@ describe('pnpm doctor: the checks', () => {
     expect(one(quiet, 'credentials.logs')).toMatchObject({
       status: 'skipped',
       text: { key: 'doctor.skipped.no_start_events' },
+    });
+  });
+
+  it('X05: worker.docreader_off is found in the worker log and is a warning with its own text and the README fix', () => {
+    const line = JSON.stringify({ level: 'warn', event: 'worker.docreader_off', message: 'x' });
+    expect(findLogEvents(line).events).toEqual(['worker.docreader_off']);
+    const results = evaluate(
+      healthyFacts({ logs: { events: ['worker.docreader_off'], started: ['sdlc-worker'] } }),
+    );
+    expect(one(results, 'credentials.logs', 'worker.docreader_off')).toMatchObject({
+      status: 'warning',
+      text: { key: 'doctor.logs.docreader_off' },
+      fix: { key: 'doctor.fix.readme', params: { section: '7. Start the platform' } },
     });
   });
 

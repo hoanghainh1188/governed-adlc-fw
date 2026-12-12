@@ -36,6 +36,12 @@ export const LOG_EVENT_FIXES: Readonly<Record<string, Text>> = {
     key: 'doctor.fix.credentials',
     params: { command: 'worker-knowledge-credentials', section: 'T11 §5o' },
   },
+  // X05 PR 2b: the knowledge index is on, the document reader is not. Only a project that lists
+  // `knowledge.converted.formats` needs it; a warning, never a failure.
+  'worker.docreader_off': {
+    key: 'doctor.fix.readme',
+    params: { section: '7. Start the platform' },
+  },
   'worker.runs_off': {
     key: 'doctor.fix.credentials',
     params: { command: 'worker-credentials', section: 'T11 §5f' },

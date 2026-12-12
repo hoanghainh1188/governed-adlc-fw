@@ -216,7 +216,7 @@ What happens in a run with the tool:
 
   | Cause | Meaning | What to do |
   |---|---|---|
-  | `reader_unavailable` | The document reader is not set up or does not answer | Start the profile `knowledge` and set `SDLC_WORKER_DOCREADER_URL`, or remove the formats |
+  | `reader_unavailable` | The document reader is not set up or does not answer | Start the profile `knowledge` and set `SDLC_WORKER_DOCREADER_URL`, or remove the formats. `pnpm doctor` warns `worker.docreader_off` when the reader is off; a reader that does not answer shows as `unhealthy` |
   | `document_unreadable` | A file is encrypted, damaged or not of its format | Fix or remove the file, or remove its format |
   | `document_too_large` | A file is over a `knowledge.converted` limit | Make the file smaller or raise the limit |
 
@@ -458,3 +458,4 @@ Old context must not quietly come back through caches, indexes or copied instruc
 | 1.8 | 2026-11-13 | Claude (task X13, PR 1) | New §20.5d: agent memory settings (`memory`, rule M36); §20.10: approved and revoked memory (ADR-M74) |
 | 1.9 | 2026-11-14 | Claude Code (task X08b, PR 2) | New §20.9b: changes that start from a lesson: `--from-lesson`, `adlc lesson apply` (ADR-M109 0.4) |
 | 1.10 | 2026-12-12 | Claude Code (task X05, PR 2b) | §20.5c: Word, Excel, PowerPoint and PDF files in the documents tool: `knowledge.converted`, the reader, the causes of a failed index (ADR-M89 1.2, ADR-M114) |
+| 1.11 | 2026-12-12 | Claude Code (task X05, PR 2c) | §20.5c: `pnpm doctor` shows a document reader that is off or does not answer |

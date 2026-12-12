@@ -18,6 +18,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
+  charCount,
   convertedFormatOf,
   DocumentReaderError,
   GitHostError,
@@ -188,14 +189,12 @@ async function readConverted(
     bytes,
   );
   // Checked again, also for a cached text: the limits may have gone down since it was stored.
-  if (
-    text.markdown.length > limits.max_chars ||
-    text.sheets > limits.max_sheets ||
-    text.rows > limits.max_rows
-  ) {
+  // Characters are code points, as the reader counts them (`charCount`), never UTF-16 units.
+  const chars = charCount(text.markdown);
+  if (chars > limits.max_chars || text.sheets > limits.max_sheets || text.rows > limits.max_rows) {
     throw new KnowledgeError('document_too_large');
   }
-  totals.convertedChars += text.markdown.length;
+  totals.convertedChars += chars;
   if (totals.convertedChars > limits.max_total_chars) {
     throw new KnowledgeError('document_too_large');
   }
