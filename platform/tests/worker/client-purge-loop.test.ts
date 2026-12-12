@@ -13,6 +13,7 @@ const clientPurgeCounts: ClientPurgePassResult = {
   evidencePurged: 2,
   evidenceRefused: 0,
   knowledgeDropped: 0,
+  documentsPurged: 0,
   usersAnonymized: 3,
   failed: 0,
 };
@@ -89,6 +90,8 @@ describe('H03b: client purge in the retention loop', () => {
           knowledgeDue: 0,
           knowledgePurged: 0,
           knowledgeSwept: 0,
+          documentsDue: 0,
+          documentsPurged: 0,
           orphanCursor: null,
         });
       },

@@ -140,7 +140,7 @@ describe.skipIf(!enabled)(
       new S3RetentionStore({
         endpoint: s3Url,
         bucket: 'evidence',
-        prefixes: ['proposals/', 'diffs/', 'packs/', 'plans/'],
+        prefixes: ['proposals/', 'diffs/', 'packs/', 'plans/', 'documents/'],
         accessKeyId: secret(keys.access_key),
         secretAccessKey: secret(keys.secret_key),
         timeoutMs: 10_000,
@@ -318,6 +318,44 @@ describe.skipIf(!enabled)(
         expect(await versionsOf(keyOf(stored.uri))).toEqual([]);
       } finally {
         plans.destroy();
+        purge.destroy();
+      }
+    });
+
+    it('worker-purge: deletes every version of an uploaded document and its name under documents/ (X05 PR 3c)', async () => {
+      const api = keysAt('api/evidence');
+      const purge = purger(keysAt('worker/purge'));
+      const tenant = crypto.randomUUID();
+      const projectId = crypto.randomUUID();
+      const id = crypto.randomUUID();
+      const documents = writer(api, 'documents/');
+      try {
+        const bytes = await documents.put(
+          tenant,
+          `${projectId}/${id}.bin`,
+          Buffer.from('# Requirements\n'),
+          'application/octet-stream',
+        );
+        const name = await documents.put(
+          tenant,
+          `${projectId}/${id}.name`,
+          Buffer.from('requirements.md'),
+          'application/octet-stream',
+        );
+        // The retention purge: refused while the bucket's lock runs (no bypass).
+        await expect(
+          purge.deleteAllVersions(bytes.uri, { bypassLock: false }),
+        ).rejects.toMatchObject({ code: 'forbidden' });
+        // The archive or client-deletion purge: every version goes, with the bypass.
+        for (const stored of [bytes, name]) {
+          expect(await purge.deleteAllVersions(stored.uri, { bypassLock: true })).toBe(1);
+          expect(await versionsOf(keyOf(stored.uri))).toEqual([]);
+        }
+        // The orphan sweep lists the prefix.
+        const page = await purge.listKeys('documents/', null, 10);
+        expect(Array.isArray(page.keys)).toBe(true);
+      } finally {
+        documents.destroy();
         purge.destroy();
       }
     });

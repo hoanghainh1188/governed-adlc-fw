@@ -692,7 +692,11 @@ describeDb('X04 PR 3a: the document index on PostgreSQL', () => {
     const first = await build(w.runId);
     expect(first).toMatchObject({ reused: false, documents: 3 });
     expect(pathsOf(first.indexId)).toEqual(['README.md', 'docs/a.md', 'uploads/notes.md']);
-    const listed = await w.scope.projectDocuments.forIndex(w.projectId, ['public', 'internal']);
+    const listed = await w.scope.projectDocuments.forIndex(
+      w.projectId,
+      ['public', 'internal'],
+      100,
+    );
     expect(listed.map((d) => d.id)).toEqual([notes.id]);
     const key = crypto
       .createHash('sha256')

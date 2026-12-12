@@ -47,6 +47,7 @@ import {
 import {
   buildProjectIndex,
   classesUpTo,
+  uploadPath,
   uploadsSha256,
   type BuildIndexInput,
   type KnowledgeDeps,
@@ -293,6 +294,7 @@ function fakes(
   >();
   const uploadKeys: string[] = [];
   const classesAsked: DataClass[][] = [];
+  const limitsAsked: number[] = [];
   const markedUsed: string[][] = [];
   const created: { readerVersion: string | undefined }[] = [];
   const converted = new Map<string, ConvertedText>();
@@ -355,9 +357,10 @@ function fakes(
     },
   };
   const projectDocuments = {
-    forIndex: (_p: string, classes: readonly DataClass[]) => {
+    forIndex: (_p: string, classes: readonly DataClass[], limit: number) => {
       classesAsked.push([...classes]);
-      return Promise.resolve(uploads.filter((u) => classes.includes(u.data_class)));
+      limitsAsked.push(limit);
+      return Promise.resolve(uploads.filter((u) => classes.includes(u.data_class)).slice(0, limit));
     },
     markUsed: (_p: string, ids: readonly string[]) => {
       markedUsed.push([...ids]);
@@ -437,6 +440,7 @@ function fakes(
     bytesRead,
     uploadKeys,
     classesAsked,
+    limitsAsked,
     markedUsed,
     conflictOnce: (row: Row) => {
       conflictWith = row;
@@ -1031,6 +1035,55 @@ describe('buildProjectIndex with uploaded documents (X05 PR 3b)', () => {
     });
     // No evidence store in the worker.
     await attempt(() => undefined, true);
+    // X05 PR 3c: a name that fails the upload's check, or names another format.
+    for (const bad of ['a\u0007.md', '.hidden.md', 'notes.pdf', 'dir\\x.md', ' notes.md']) {
+      await attempt((u) => {
+        u.objects.set(nameOf(u), Buffer.from(bad, 'utf8'));
+      });
+    }
+  });
+
+  it('gives a taken path the document ID: a repository file or an earlier upload (X05 PR 3c)', async () => {
+    const u = uploaded([
+      { name: 'notes.md', content: '# One\n\nfirst', id: '55555555-5555-4555-8555-000000000001' },
+      { name: 'notes.md', content: '# Two\n\nsecond', id: '55555555-5555-4555-8555-000000000002' },
+      { name: 'a.md', content: '# Three\n\nthird', id: '55555555-5555-4555-8555-000000000003' },
+    ]);
+    const f = fakes({ ...DOCS, 'uploads/a.md': '# Repo\n\nrepo' }, { uploads: u.rows });
+    await buildProjectIndex(
+      f.scope,
+      { ...f.deps, evidence: u.evidence },
+      input({ dataClass: 'internal' }),
+    );
+    expect(f.versions[0]!.documents.map((d) => d.path)).toEqual([
+      'README.md',
+      'docs/a.md',
+      'uploads/a.md',
+      'uploads/notes.md',
+      'uploads/55555555-5555-4555-8555-000000000002/notes.md',
+      'uploads/55555555-5555-4555-8555-000000000003/a.md',
+    ]);
+    expect(uploadPath('x.md', 'id', new Set())).toBe('uploads/x.md');
+    expect(uploadPath('x.md', 'id', new Set(['uploads/x.md']))).toBe('uploads/id/x.md');
+  });
+
+  it('asks one upload more than max_files and refuses an excess before reading any (X05 PR 3c)', async () => {
+    const many = uploaded([
+      { name: 'a.md', content: 'a' },
+      { name: 'b.md', content: 'b' },
+      { name: 'c.md', content: 'c' },
+    ]);
+    const f = fakes({}, { uploads: many.rows });
+    await expect(
+      buildProjectIndex(
+        f.scope,
+        { ...f.deps, evidence: many.evidence },
+        input({ dataClass: 'internal', limits: { ...LIMITS, max_files: 2 } }),
+      ),
+    ).rejects.toEqual(new KnowledgeError('too_many_files'));
+    expect(f.limitsAsked).toEqual([3]);
+    expect(many.reads).toEqual([]);
+    expect(f.created).toEqual([]);
   });
 
   it('counts uploads against the limits of knowledge.*', async () => {

@@ -12,7 +12,10 @@
 //    row marked `purged_at` and `evidence.purged` appended, in one transaction.
 // 4. An archived project with nothing left to purge gets `project.purged` once.
 //
-// Then the orphan sweep: pack files under `packs/` without a row, older than the orphan grace.
+// 5. X05 PR 3c (ADR-M89 §2.8): the documents uploaded to the projects (`documents-pass.ts`).
+//
+// Then the orphan sweep: pack files under `packs/` without a row, older than the orphan grace;
+// after the last page of `packs/`, the objects under `documents/` without a stored row (X05 PR 3c).
 //
 // A failure of one row, project or tenant is logged and counted; the pass goes on and the next
 // pass retries. Logs hold IDs, codes and counts only.
@@ -25,6 +28,7 @@ import type { TenantScope } from '../db/tenant-scope.js';
 import type { PlatformLogger } from '../observability/logger.js';
 import { loadEffectiveConfig } from '../registry/effective-config.js';
 import { archiveDueFor } from './archive.js';
+import { documentsTenantPass, sweepDocumentOrphans } from './documents-pass.js';
 import { knowledgeTenantPass, type KnowledgePurgeDeps } from './knowledge-pass.js';
 import {
   langfuseFinish,
@@ -120,6 +124,10 @@ export interface RetentionCounts {
   knowledgePurged: number;
   /** X04: leftover versions and chunks the sweep deleted from `knowledge-db`. */
   knowledgeSwept: number;
+  /** X05 PR 3c: uploaded documents due for the purge (in `report` mode: what would be purged). */
+  documentsDue: number;
+  /** X05 PR 3c: uploaded documents whose bytes and name were deleted (`knowledge.document_purged`). */
+  documentsPurged: number;
 }
 
 export interface RetentionPassResult extends RetentionCounts {
@@ -158,6 +166,8 @@ const emptyCounts = (): RetentionCounts => ({
   knowledgeDue: 0,
   knowledgePurged: 0,
   knowledgeSwept: 0,
+  documentsDue: 0,
+  documentsPurged: 0,
 });
 
 /** A code for logs, never an error message. */
@@ -265,6 +275,8 @@ async function tenantPass(
   await langfuseTenantPass(deps, scope, tenantSlug, counts, guardTripped);
   // X04 (ADR-M89 §2.4): the versions of the projects' document indexes, by the same rules.
   await knowledgeTenantPass(deps, scope, counts);
+  // X05 PR 3c (ADR-M89 §2.8): the documents uploaded to the projects.
+  await documentsTenantPass(deps, scope, counts);
   if (deps.settings.mode === 'purge') {
     for (const project of archived) await completeArchive(deps, scope, project.id, counts);
   }
@@ -501,6 +513,15 @@ async function completeArchive(
   try {
     const tally = await scope.retention.projectCounts(projectId);
     if (tally.remaining > 0 || tally.open > 0) return;
+    // X05 PR 3c: an archived project is complete when its uploaded documents are purged too (held
+    // ones stay, as held evidence does).
+    const documents = await scope.projectDocuments.purgeBlockers(projectId);
+    if (
+      documents.activeHolds === 0 &&
+      (await scope.projectDocuments.notPurgedCount(projectId)) > 0
+    ) {
+      return;
+    }
     const langfuse = await langfuseOutcome(deps, scope, projectId);
     if (langfuse === 'wait') return;
     await scope.transaction(async (tx) => {
@@ -560,8 +581,23 @@ async function langfuseOutcome(
   return (await scope.langfusePurges.unconfirmedCount(projectId)) > 0 ? 'wait' : 'purged';
 }
 
-/** One page of pack files; files without a row and older than the grace are deleted (`purge`). */
+/**
+ * One page of the orphan sweep. The cursor walks `packs/`, then `documents/` (X05 PR 3c), then
+ * starts again: a `documents/` cursor continues there; the end of `packs/` starts `documents/` in
+ * the same pass.
+ */
 async function sweepOrphans(
+  deps: RetentionPassDeps,
+  cursor: string | null,
+  counts: RetentionCounts,
+): Promise<string | null> {
+  if (cursor?.startsWith('documents/')) return sweepDocumentOrphans(deps, cursor, counts);
+  const next = await sweepPackOrphans(deps, cursor, counts);
+  return next ?? sweepDocumentOrphans(deps, null, counts);
+}
+
+/** One page of pack files; files without a row and older than the grace are deleted (`purge`). */
+async function sweepPackOrphans(
   deps: RetentionPassDeps,
   cursor: string | null,
   counts: RetentionCounts,

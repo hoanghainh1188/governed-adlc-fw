@@ -3,6 +3,7 @@
 export * from './errors.js';
 export * from './holds.js';
 export * from './housekeeping.js';
+export * from './documents-pass.js';
 export * from './knowledge-pass.js';
 export * from './client-purge-pass.js';
 export * from './langfuse-pass.js';

@@ -169,3 +169,71 @@ export function purgedRowFields(
   if (row.kind === 'plan') return { plan_id: row.id, plan_version: row.planVersion! };
   return { pack_id: row.id, pack_version: row.packVersion!, markdown_sha256: row.markdownSha256! };
 }
+
+/** Why a document uploaded to a project keeps its objects (X05 PR 3c). */
+export type DocumentKeepReason =
+  /** Not removed: runs may still index it (only an archive or a client deletion purges it). */
+  | 'in_use'
+  /** The project has an active hold. */
+  | 'held'
+  /** An archive or client-deletion purge waits for the project's open intents. */
+  | 'open'
+  /** Within the project's retention, or its configuration is unusable. */
+  | 'retention'
+  /** Younger than the code minimum of 180 days. */
+  | 'min_age';
+
+export type DocumentPurgeDecision =
+  | { readonly purge: true; readonly cause: PurgeCause }
+  | { readonly purge: false; readonly reason: DocumentKeepReason };
+
+export interface DocumentFacts {
+  readonly now: Date;
+  readonly removedAt: Date | null;
+  readonly lastUsedAt: Date | null;
+  /** Active holds on the project's intents. */
+  readonly activeHolds: number;
+  /** The project's intents that are not finished. */
+  readonly openIntents: number;
+  /** The project's `retention.evidence_retention_days`; null when its configuration is unusable. */
+  readonly retentionDays: number | null;
+  readonly archivePurgeDue: boolean;
+  readonly clientDeletionDue?: boolean;
+}
+
+/**
+ * Whether a document's bytes and name may be purged now (X05 PR 3c, ADR-M89 §2.8, QUESTIONS
+ * #783). A hold in the project keeps every document. An archive (after its grace) or a client
+ * deletion purges every document once no intent of the project is open. Otherwise only a removed
+ * document, when its removal and its last use are older than the project's retention, and never
+ * than 180 days (`MIN_EVIDENCE_AGE_DAYS`).
+ */
+export function documentPurgeDecision(facts: DocumentFacts): DocumentPurgeDecision {
+  if (facts.activeHolds > 0) return { purge: false, reason: 'held' };
+  if (facts.clientDeletionDue || facts.archivePurgeDue) {
+    if (facts.openIntents > 0) return { purge: false, reason: 'open' };
+    return { purge: true, cause: facts.clientDeletionDue ? 'client_deletion' : 'archive' };
+  }
+  if (facts.removedAt === null) return { purge: false, reason: 'in_use' };
+  if (facts.retentionDays === null) return { purge: false, reason: 'retention' };
+  const start = Math.max(facts.removedAt.getTime(), facts.lastUsedAt?.getTime() ?? 0);
+  const now = facts.now.getTime();
+  if (now < addDays(new Date(start), facts.retentionDays).getTime()) {
+    return { purge: false, reason: 'retention' };
+  }
+  if (now < addDays(new Date(start), MIN_EVIDENCE_AGE_DAYS).getTime()) {
+    return { purge: false, reason: 'min_age' };
+  }
+  return { purge: true, cause: 'retention' };
+}
+
+/** Whether a URI is one of the project's document objects in the bucket (X05 PR 3c). */
+export function documentUriBelongs(
+  uri: string,
+  bucket: string,
+  tenantId: string,
+  projectId: string,
+): boolean {
+  const prefix = `s3://${bucket}/documents/${tenantId}/${projectId}/`;
+  return uri.startsWith(prefix) && /^[0-9a-f-]{36}\.(bin|name)$/.test(uri.slice(prefix.length));
+}

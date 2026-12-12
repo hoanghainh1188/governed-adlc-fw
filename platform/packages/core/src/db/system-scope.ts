@@ -583,6 +583,29 @@ export class SystemScope {
     return found;
   }
 
+  /**
+   * X05 PR 3c (the orphan sweep of `documents/`): the IDs among `ids` that have a document row whose
+   * objects are not purged, in any tenant. An ID without such a row is an orphan's.
+   */
+  async storedDocumentIds(ids: readonly string[]): Promise<Set<string>> {
+    const valid = ids.filter((id) => isUuid(id));
+    const found = new Set<string>();
+    if (valid.length === 0) return found;
+    for (const tenantId of await this.tenantIds('all')) {
+      const rows = await run(
+        this.tenantDb(tenantId)
+          .selectFrom('project_documents')
+          .select('id')
+          .where('tenant_id', '=', tenantId)
+          .where('id', 'in', valid)
+          .where('purged_at', 'is', null)
+          .execute(),
+      );
+      for (const row of rows) found.add(row.id);
+    }
+    return found;
+  }
+
   /** Health check (task B03): true when the database answers. Reads no table. */
   async ping(): Promise<true> {
     await run(sql`SELECT 1`.execute(this.db));

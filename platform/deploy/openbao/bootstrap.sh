@@ -873,9 +873,10 @@ pack_evidence_credentials() {
 # retention is over (SeaweedFS `Write` includes delete), lists the bucket (versions, the orphan
 # sweep), bypasses the GOVERNANCE lock (archived projects, orphan pack files), and sets legal holds
 # and locks. It never reads a file. Stored at kv/worker/purge. `plans`: uploaded plans (U10,
-# ADR-M113), purged by the same rules (migration 0064).
+# ADR-M113), purged by the same rules (migration 0064). `documents`: documents uploaded to a
+# project (X05 PR 3c, ADR-M89 §2.8), purged after removal, archive or client deletion.
 PURGE_ACTIONS=''
-for prefix in proposals diffs packs plans; do
+for prefix in proposals diffs packs plans documents; do
   for action in Write BypassGovernanceRetention PutObjectLegalHold PutObjectRetention GetObjectRetention; do
     PURGE_ACTIONS="$PURGE_ACTIONS,$action:evidence/$prefix/*"
   done
