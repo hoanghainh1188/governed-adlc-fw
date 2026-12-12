@@ -6,6 +6,8 @@
 // model. For each fixture, one Japanese question finds the right passage in the top 5.
 // - The index holds the reader version, and every chunk keeps its fixture's path.
 // - A second build of a new commit with the same files reads the cache: no conversion.
+// - X15 (ADR-M89 §2.3): the workbook's rows stay whole in its chunks, so the warehouse codes, cut
+//   in two before X15, are found.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -44,7 +46,7 @@ const MARKDOWN: Record<string, string> = {
   'README.md': '# 倉庫の案内\n\n本リポジトリは受注・在庫管理システムの設計資料を置く。\n',
 };
 
-/** One question per fixture, the file that answers it and a phrase of the right passage. */
+/** Questions on the fixtures, the file that answers each one and a phrase of the right passage. */
 const QUESTIONS = [
   {
     question: '受注金額が50万円以上の受注は誰の承認が必要ですか',
@@ -55,6 +57,12 @@ const QUESTIONS = [
     question: '受注明細の数量は1以上いくつ以下ですか',
     path: 'docs/tables-ja.xlsx',
     passage: '1以上9999以下',
+  },
+  {
+    // X15: this row was cut in two at `chunk_chars: 400` before X15.
+    question: '在庫移動履歴の倉庫コード（warehouse_code）の値は何ですか',
+    path: 'docs/tables-ja.xlsx',
+    passage: 'TKY, OSK, FKO',
   },
   {
     question: '棚卸差異の理由コード一覧はいつまでに作成しますか',
@@ -341,6 +349,24 @@ describe.skipIf(!enabled)('X05 AC1 live: Office and PDF files in the document in
       }
     } finally {
       await search.close();
+    }
+
+    // X15 AC1: every line of a chunk of the workbook is a whole row of its converted text.
+    const schema = projectSchema(PROJECT);
+    const markdown = await admin.query<{ markdown: string }>(
+      `SELECT markdown FROM ${schema}.converted_texts WHERE format = 'xlsx'`,
+    );
+    const rows = new Set(markdown.rows[0]!.markdown.split('\n'));
+    const chunks = await admin.query<{ text: string }>(
+      `SELECT c.text FROM ${schema}.document_chunks dc
+         JOIN ${schema}.documents d ON d.index_id = dc.index_id AND d.doc_id = dc.doc_id
+         JOIN ${schema}.chunks c ON c.sha256 = dc.chunk_sha256
+        WHERE dc.index_id = $1 AND d.path = 'docs/tables-ja.xlsx' ORDER BY dc.ord`,
+      [built.indexId],
+    );
+    expect(chunks.rows.length).toBeGreaterThan(1);
+    for (const { text } of chunks.rows) {
+      for (const line of text.split('\n')) expect(rows.has(line), line).toBe(true);
     }
   }, 300_000);
 
