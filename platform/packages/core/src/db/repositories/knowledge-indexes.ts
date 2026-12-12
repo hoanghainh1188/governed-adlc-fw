@@ -16,6 +16,8 @@ export interface NewKnowledgeIndex {
   readonly kind?: KnowledgeIndexKind;
   /** X05 PR 2b (QUESTIONS #766): the document reader's version; empty when absent. */
   readonly readerVersion?: string;
+  /** X05 PR 3b (ADR-M89 §2.8): the hash of the uploaded documents held; empty when absent. */
+  readonly uploadsSha256?: string;
   readonly documents: number;
   readonly chunks: number;
   readonly bytes: number;
@@ -24,7 +26,8 @@ export interface NewKnowledgeIndex {
 export class KnowledgeIndexRepository extends TenantRepository {
   /**
    * The ready (not purged) index of a project's commit, model, kind and document reader version
-   * (X05 PR 2b: empty when no Office or PDF format is on), if any.
+   * (X05 PR 2b: empty when no Office or PDF format is on) and uploaded documents (X05 PR 3b: empty
+   * when none), if any.
    */
   findReady(
     projectId: string,
@@ -32,6 +35,7 @@ export class KnowledgeIndexRepository extends TenantRepository {
     model: string,
     kind: KnowledgeIndexKind = 'docs',
     readerVersion = '',
+    uploadsSha256 = '',
   ): Promise<KnowledgeIndex | undefined> {
     return this.run(
       this.db
@@ -43,14 +47,15 @@ export class KnowledgeIndexRepository extends TenantRepository {
         .where('model', '=', model)
         .where('kind', '=', kind)
         .where('reader_version', '=', readerVersion)
+        .where('uploads_sha256', '=', uploadsSha256)
         .where('purged_at', 'is', null)
         .executeTakeFirst(),
     );
   }
 
   /**
-   * Records a built index; `conflict` when another run recorded the same commit, model, kind and
-   * reader version.
+   * Records a built index; `conflict` when another run recorded the same commit, model, kind,
+   * reader version and uploads hash.
    */
   create(input: NewKnowledgeIndex & { readonly id: string }): Promise<KnowledgeIndex> {
     return this.run(
@@ -64,6 +69,7 @@ export class KnowledgeIndexRepository extends TenantRepository {
           model: input.model,
           kind: input.kind ?? 'docs',
           reader_version: input.readerVersion ?? '',
+          uploads_sha256: input.uploadsSha256 ?? '',
           documents: input.documents,
           chunks: input.chunks,
           bytes: input.bytes,

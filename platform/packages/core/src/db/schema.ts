@@ -1097,6 +1097,11 @@ export interface KnowledgeIndexesTable {
    * converted format was on; part of the ready index's key; fixed after insert.
    */
   reader_version: ColumnType<string, string | undefined, never>;
+  /**
+   * X05 PR 3b (migration 0066, ADR-M89 §2.8): the SHA-256 of the sorted list of the uploaded
+   * documents the index holds, empty when none; part of the ready index's key; fixed after insert.
+   */
+  uploads_sha256: ColumnType<string, string | undefined, never>;
   documents: Immutable<number>;
   chunks: Immutable<number>;
   /** bigint; `pg` returns int8 as a string. */
@@ -2034,6 +2039,7 @@ export const TABLE_COLUMNS = {
     'purged_at',
     'kind',
     'reader_version',
+    'uploads_sha256',
   ]),
   project_documents: columns<ProjectDocumentsTable>()([
     'id',

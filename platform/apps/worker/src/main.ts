@@ -88,6 +88,12 @@ async function main(): Promise<void> {
     policyFactory: (config) => createSimplePolicyEngine({ config }),
   });
 
+  // G8 (E03, ADR-M49 §2.2): the release pack needs the worker's own evidence store identity.
+  // X05 PR 3b (ADR-M89 §2.8): the same identity reads the documents uploaded to a project.
+  const releases = settings.temporal
+    ? await openWorkerEvidence(settings.evidence, secrets, logger)
+    : undefined;
+
   // Agent runs (C06 session 2, ADR-M33 §2.5): the cost-controller AppRole, the gateway and the
   // handoff. Without them a decided G4 waits.
   let workerRuns: WorkerRuns | undefined;
@@ -116,7 +122,10 @@ async function main(): Promise<void> {
       logger,
       ...(knowledge?.deps
         ? {
-            knowledge: knowledge.deps,
+            knowledge: {
+              ...knowledge.deps,
+              ...(releases ? { evidence: releases.store } : {}),
+            },
             ...(knowledge.code ? { code: knowledge.code } : {}),
             // X04 PR 3b (QUESTIONS #540): the tools' logins, through the worker's own AppRole.
             databaseCredentials: openbao.databaseCredentials(),
@@ -126,11 +135,6 @@ async function main(): Promise<void> {
   } else if (settings.temporal) {
     logger.log('warn', 'worker.runs_off', { message: t('worker.start.runs_off') });
   }
-
-  // G8 (E03, ADR-M49 §2.2): the release pack needs the worker's own evidence store identity.
-  const releases = settings.temporal
-    ? await openWorkerEvidence(settings.evidence, secrets, logger)
-    : undefined;
 
   // The intent workflow (B07, ADR-M30): Temporal worker, wake signals and the reconcile loop.
   let temporal: TemporalClient | undefined;

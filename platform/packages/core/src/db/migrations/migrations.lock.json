@@ -63,5 +63,6 @@
   "0062-uploaded-plans.ts": "e90116f5e7c4670d8a30dd4884fe50eea3646dfe451d21ab3b9ae618668ffc2d",
   "0063-knowledge-reader-version.ts": "92d4508402579dd82626f9dcbac820458cc346b137dcf6b436092c0d306b07d1",
   "0064-plan-retention.ts": "dd1fbbbbfa3d8b09297e635f66900714c1f3b4dc95824d020ecdf2fce7d69ea4",
-  "0065-project-documents.ts": "bd81e09dbf58258d3a82af38f1deb991393bda3a887b239fe486ec9dea818e3c"
+  "0065-project-documents.ts": "bd81e09dbf58258d3a82af38f1deb991393bda3a887b239fe486ec9dea818e3c",
+  "0066-knowledge-uploads-key.ts": "3ad51ebeccf6d14655ec801ade37e945329f56bc7f5db183f936720b0dfcd6ba"
 }

@@ -563,6 +563,8 @@ async function indexForTools(
         intentId: intent.id,
         limits: config.knowledge,
         now: deps.registry.now(),
+        // X05 PR 3b (QUESTIONS #782): uploaded documents of this class or a lower one.
+        dataClass: proposal.dataClass,
       });
       indexIds.set(grant.tool_key, built.indexId);
       models.set(grant.tool_key, model);

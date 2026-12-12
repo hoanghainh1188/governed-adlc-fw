@@ -8,6 +8,10 @@
 // - A second build of a new commit with the same files reads the cache: no conversion.
 // - X15 (ADR-M89 §2.3): the workbook's rows stay whole in its chunks, so the warehouse codes, cut
 //   in two before X15, are found.
+// - X05 PR 3b (ADR-M89 §2.8, QUESTIONS #781–#785): the same Word, Excel and PDF fixtures uploaded
+//   to the project (not in the repository, no converted format listed) are read from the evidence
+//   store, converted and found in the top 5 under `uploads/<name>`; a document of a higher data
+//   class than the intent's is left out.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -19,7 +23,13 @@ import {
   PgVectorKnowledgeStore,
   projectSchema,
 } from '@sdlc/adapter-knowledge-pgvector';
-import { GitHostError, type ConvertedFormat, type DocumentReader } from '@sdlc/contracts';
+import {
+  EvidenceError,
+  GitHostError,
+  type ConvertedFormat,
+  type DataClass,
+  type DocumentReader,
+} from '@sdlc/contracts';
 import { Redacted } from '@sdlc/secrets';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -33,6 +43,7 @@ const suffix = crypto.randomBytes(4).toString('hex');
 const FIXTURES = path.join(__dirname, 'fixtures');
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const PROJECT = crypto.randomUUID();
+const UPLOAD_PROJECT = crypto.randomUUID();
 const MODEL = 'bigram-test';
 const DIMENSIONS = 512;
 
@@ -175,14 +186,41 @@ async function startKnowledgeDb(name: string, password: string): Promise<number>
   throw new Error(`knowledge-db ${name} did not start`);
 }
 
-/** The `knowledgeIndexes` rows in memory: the platform database is not part of this test. */
-function memoryScope() {
-  const rows: { id: string; baseSha: string; readerVersion: string }[] = [];
+/** An uploaded document in memory: its row and its two objects (X05 PR 3b). */
+interface MemoryUpload {
+  readonly id: string;
+  readonly sha256: string;
+  readonly bytes: string;
+  readonly format: 'md' | ConvertedFormat;
+  readonly data_class: DataClass;
+  readonly storage_uri: string;
+  readonly name_uri: string;
+}
+
+/**
+ * The `knowledgeIndexes` and `projectDocuments` rows in memory: the platform database is not part
+ * of this test (tests/integration/db/knowledge-index.test.ts covers it).
+ */
+function memoryScope(uploads: readonly MemoryUpload[] = []) {
+  const rows: { id: string; baseSha: string; readerVersion: string; uploadsSha256: string }[] = [];
+  const used: string[] = [];
   const knowledgeIndexes = {
-    findReady: (_p: string, baseSha: string, _m: string, _k: string, readerVersion = '') =>
+    findReady: (
+      _p: string,
+      baseSha: string,
+      _m: string,
+      _k: string,
+      readerVersion = '',
+      uploadsSha256 = '',
+    ) =>
       Promise.resolve(
         rows
-          .filter((r) => r.baseSha === baseSha && r.readerVersion === readerVersion)
+          .filter(
+            (r) =>
+              r.baseSha === baseSha &&
+              r.readerVersion === readerVersion &&
+              r.uploadsSha256 === uploadsSha256,
+          )
           .map((r) => ({ ...r, documents: 0, chunks: 0 }))[0],
       ),
     create: (input: {
@@ -191,18 +229,32 @@ function memoryScope() {
       documents: number;
       chunks: number;
       readerVersion?: string;
+      uploadsSha256?: string;
     }) => {
       const row = {
         id: input.id,
         baseSha: input.baseSha,
         readerVersion: input.readerVersion ?? '',
+        uploadsSha256: input.uploadsSha256 ?? '',
       };
       rows.push(row);
       return Promise.resolve({ ...row, documents: input.documents, chunks: input.chunks });
     },
     recordUse: () => Promise.resolve(true),
   };
-  return { rows, scope: { tenantId: TENANT, knowledgeIndexes } as unknown as TenantScope };
+  const projectDocuments = {
+    forIndex: (_p: string, classes: readonly DataClass[]) =>
+      Promise.resolve(uploads.filter((u) => classes.includes(u.data_class))),
+    markUsed: (_p: string, ids: readonly string[]) => {
+      used.push(...ids);
+      return Promise.resolve();
+    },
+  };
+  return {
+    rows,
+    used,
+    scope: { tenantId: TENANT, knowledgeIndexes, projectDocuments } as unknown as TenantScope,
+  };
 }
 
 describe.skipIf(!enabled)('X05 AC1 live: Office and PDF files in the document index', () => {
@@ -378,5 +430,95 @@ describe.skipIf(!enabled)('X05 AC1 live: Office and PDF files in the document in
     expect(built.reused).toBe(false);
     expect(built.documents).toBe(5);
     expect(conversions).toEqual([]);
+  }, 300_000);
+  it('finds uploaded Word, Excel and PDF documents in the top 5 (X05 PR 3b AC1)', async () => {
+    const objects = new Map<string, Buffer>();
+    const upload = (file: string, name: string, dataClass: DataClass): MemoryUpload => {
+      const id = crypto.randomUUID();
+      const bytes = fs.readFileSync(path.join(FIXTURES, file));
+      const base = `s3://evidence/documents/${TENANT}/${UPLOAD_PROJECT}/${id}`;
+      objects.set(`${base}.bin`, bytes);
+      objects.set(`${base}.name`, Buffer.from(name, 'utf8'));
+      return {
+        id,
+        sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+        bytes: String(bytes.length),
+        format: path.extname(file).slice(1) as ConvertedFormat,
+        data_class: dataClass,
+        storage_uri: `${base}.bin`,
+        name_uri: `${base}.name`,
+      };
+    };
+    const uploads = [
+      upload('requirements-ja.docx', '要件定義書.docx', 'client_confidential'),
+      upload('tables-ja.xlsx', 'テーブル定義.xlsx', 'internal'),
+      upload('minutes-ja.pdf', '議事録.pdf', 'client_confidential'),
+      // Of a higher class than the intent's: never in its index.
+      upload('slides-ja.pptx', '計画.pptx', 'client_restricted'),
+    ];
+    const memory = memoryScope(uploads);
+    const repoOnly = deps();
+    const withUploads = {
+      ...repoOnly,
+      gitHost: { ...repoOnly.gitHost, listPaths: () => Promise.resolve(Object.keys(MARKDOWN)) },
+      evidence: {
+        get: (uri: string) =>
+          objects.has(uri)
+            ? Promise.resolve(objects.get(uri)!)
+            : Promise.reject(new EvidenceError('not_found')),
+      },
+    };
+    const base = input('c'.repeat(40));
+    conversions.length = 0;
+    const built = await buildProjectIndex(memory.scope, withUploads, {
+      ...base,
+      // Another project: its own schema and cache, so the reader converts the uploads.
+      projectId: UPLOAD_PROJECT,
+      // No converted format listed: the uploads need the reader all the same (QUESTIONS #785).
+      limits: { ...base.limits, converted: { ...base.limits.converted, formats: [] } },
+      dataClass: 'client_confidential',
+    });
+    expect(built.reused).toBe(false);
+    expect(built.documents).toBe(4);
+    expect([...conversions].sort()).toEqual(['docx', 'pdf', 'xlsx']);
+    expect(memory.rows[0]!.readerVersion).toBe(await reader.version());
+    expect(memory.rows[0]!.uploadsSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect([...memory.used].sort()).toEqual(
+      uploads
+        .slice(0, 3)
+        .map((u) => u.id)
+        .sort(),
+    );
+
+    const paths: Record<string, string> = {
+      'docs/requirements-ja.docx': 'uploads/要件定義書.docx',
+      'docs/tables-ja.xlsx': 'uploads/テーブル定義.xlsx',
+      'docs/minutes-ja.pdf': 'uploads/議事録.pdf',
+    };
+    const search = new PgVectorKnowledgeReader({
+      host: '127.0.0.1',
+      port,
+      database: 'knowledge',
+      user: 'postgres',
+      password: superPassword,
+      schema: projectSchema(UPLOAD_PROJECT),
+    });
+    try {
+      for (const q of QUESTIONS) {
+        const hits = await search.search({
+          indexId: built.indexId,
+          model: MODEL,
+          embedding: embed(q.question),
+          limit: 5,
+        });
+        expect(hits.some((hit) => hit.path === 'uploads/計画.pptx')).toBe(false);
+        const uploaded = paths[q.path];
+        if (!uploaded) continue;
+        const found = hits.find((hit) => hit.path === uploaded && hit.text.includes(q.passage));
+        expect(found, `${uploaded}: ${q.question}`).toBeDefined();
+      }
+    } finally {
+      await search.close();
+    }
   }, 300_000);
 });
