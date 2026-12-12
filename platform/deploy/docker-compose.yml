@@ -1010,6 +1010,9 @@ services:
       SDLC_WORKER_LANGFUSE_URL: ${SDLC_WORKER_LANGFUSE_URL:-off}
       # X04 PR 3a (ADR-M89): the index of project documents (profile knowledge); off by default.
       SDLC_WORKER_KNOWLEDGE_DB_URL: ${SDLC_WORKER_KNOWLEDGE_DB_URL:-off}
+      # X05 PR 2b: the document reader on the internal network `docreader` (up.sh sets it with
+      # the profile knowledge); `off`: Office and PDF files are not read.
+      SDLC_WORKER_DOCREADER_URL: ${SDLC_WORKER_DOCREADER_URL:-off}
       # The Langfuse project the collector writes to: the worker's key must belong to it.
       SDLC_WORKER_LANGFUSE_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID:-sdlc-platform}
       SDLC_WORKER_LANGFUSE_CLICKHOUSE_URL: http://clickhouse:8123

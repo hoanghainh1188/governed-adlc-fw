@@ -856,6 +856,7 @@ describeDb('C06 session 1: gate G4 on PostgreSQL', () => {
           gitHost: {
             listPaths: () => Promise.resolve(['README.md', 'src/a.ts']),
             getFileAtCommit: () => Promise.resolve('# Orders\n\nHow stock moves.'),
+            getFileBytesAtCommit: () => Promise.reject(new Error('not read')),
           },
           store: {
             ensureProject: () => Promise.resolve(),

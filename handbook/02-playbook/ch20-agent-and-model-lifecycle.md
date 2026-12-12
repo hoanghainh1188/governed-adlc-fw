@@ -204,6 +204,23 @@ Then approve it (owner and Person B, or the owner and governance), add `tool:pro
 What happens in a run with the tool:
 
 - **Before the run** (the run preparation, after G4): the platform builds or reuses the index of the base commit (embeddings with the run's own key, so the cost counts for the run), then gives the tool a **login of its own** that may read this project's index only and ends with the run, and a small model key of its own for the queries (`tools.model_budget_usd`, default 0.5 USD, never above the run's own cap). A repository over the limits of `knowledge.*`, or a login that cannot be issued, fails the run with `tool_unavailable`: fix the cause (or raise a limit) and start the run again.
+- **Word, Excel, PowerPoint and PDF files** (task X05, `design/ADR-M114-document-reader-spike.md`). Off by default. To index them too, list their formats in the project configuration:
+
+  ```yaml
+  knowledge:
+    converted:
+      formats: [docx, xlsx, pptx, pdf]
+  ```
+
+  The platform reads these files at the base commit and the document reader (`docreader`, Compose profile `knowledge`; worker setting `SDLC_WORKER_DOCREADER_URL`) turns each one into Markdown text. The text is then searched like a Markdown file. A file that was converted once is kept in `knowledge-db` and is not converted again while the reader version stays the same. A new reader version builds a new index. The limits are in `knowledge.converted.*`: bytes per file (`max_file_bytes`, default 20 MiB), characters per document (`max_chars`) and in all documents (`max_total_chars`), sheets (`max_sheets`) and rows (`max_rows`) per workbook, and time per file (`timeout_ms`). The run fails with `tool_unavailable` and one of these causes:
+
+  | Cause | Meaning | What to do |
+  |---|---|---|
+  | `reader_unavailable` | The document reader is not set up or does not answer | Start the profile `knowledge` and set `SDLC_WORKER_DOCREADER_URL`, or remove the formats |
+  | `document_unreadable` | A file is encrypted, damaged or not of its format | Fix or remove the file, or remove its format |
+  | `document_too_large` | A file is over a `knowledge.converted` limit | Make the file smaller or raise the limit |
+
+  Changing only `formats` on the same commit reuses the index already built for that commit; a new commit gets a new index.
 - **During the run**: the tool runs in its own container, on a network with the index and the model gateway only. The sandbox and the run's gateway can never reach the index. The login is a file in the tool's container, never an environment value, and the sandbox never sees it.
 - **At the end of the run**, also after a kill or a failure: the login and the tool's key are revoked (`tool_credential_revoked`), and the run records `knowledge_read`: which documents the tool returned (document IDs and content hashes, never paths, queries or texts) and how many passages. The list is evidence of the run.
 
@@ -226,7 +243,7 @@ adlc admin tool register --key code-index --version 1.0.0 --owner <email> --tran
 
 Then approve it and add `tool:code-index` to the agent's tools and the plan's `tools`, as for the documents tool. Before the run, the platform builds or reuses the code index of the base commit (the limits `code_index.*`: more files, bytes or symbols than the limits fail the run with `tool_unavailable`; one file too large or too slow to read is left out). The tool gets a login of its own that may read this project's code index only, never its documents; at the end of the run the login is revoked and the run records `knowledge_read` with the file IDs and content hashes the tool returned, never a name or a path. The code index uses the same `knowledge-db` and the same set-up as the documents tool (runbook T11 §5o); retention, an archived project and a client's data deletion delete it the same way.
 
-**Not yet available.** Only the OpenHands agent software can use register tools (OpenCode: G4 refuses with `tool_transport_not_supported`). Documents outside the repository (Office or PDF files) are not indexed (task X05).
+**Not yet available.** Only the OpenHands agent software can use register tools (OpenCode: G4 refuses with `tool_transport_not_supported`). Documents outside the repository are not indexed.
 
 Not yet on the platform (v0.1): agents with L3 or more (leadership and the security owner approve, §20.7), and suspension from a GitHub comment. In v0.1 the table of who approves what is fixed in the platform, not in a setting (`design/ADR-M37-admin-onboarding.md` §2.8); it moves into a tenant setting later.
 
@@ -440,3 +457,4 @@ Old context must not quietly come back through caches, indexes or copied instruc
 | 1.7 | 2026-11-13 | Claude Code (task X06, PR 2) | §20.5c: the second register tool, `read_code` (find a symbol, its uses and related files; no model; ADR-M108) |
 | 1.8 | 2026-11-13 | Claude (task X13, PR 1) | New §20.5d: agent memory settings (`memory`, rule M36); §20.10: approved and revoked memory (ADR-M74) |
 | 1.9 | 2026-11-14 | Claude Code (task X08b, PR 2) | New §20.9b: changes that start from a lesson: `--from-lesson`, `adlc lesson apply` (ADR-M109 0.4) |
+| 1.10 | 2026-12-12 | Claude Code (task X05, PR 2b) | §20.5c: Word, Excel, PowerPoint and PDF files in the documents tool: `knowledge.converted`, the reader, the causes of a failed index (ADR-M89 1.2, ADR-M114) |

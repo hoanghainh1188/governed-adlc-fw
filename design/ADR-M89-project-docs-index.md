@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| Status | **Accepted** (the repository owner, 2026-10-23, with D-05 1.58; task X04 PR 3a). Version 1.1 (§2.7, task X04 PR 3b) records the answers to QUESTIONS #540–#544 (the repository owner, 2026-10-24) |
+| Status | **Accepted** (the repository owner, 2026-10-23, with D-05 1.58; task X04 PR 3a). Version 1.1 (§2.7, task X04 PR 3b) records the answers to QUESTIONS #540–#544 (the repository owner, 2026-10-24). Version 1.2 (§2.1–§2.4, task X05 PR 2b) adds Office and PDF files as built, with QUESTIONS #771–#773 (Harry, 2026-12-12) |
 | Date | 2026-10-23 |
 | Decided by | The repository owner (X04 PR 3 plan approved on 2026-10-23: QUESTIONS #533–#539) |
 | Related | D-08 X04 AC1–AC5; D-02 FR-33, FR-44, NFR-03; D-05 §6.1, §6.4, §6.5, §6.6; D-07 §4–§5; ADR-M51 (retention), ADR-M59 §5 (K01 limits), ADR-M69 (tool register, accepted), ADR-M87 (MCP gateway, accepted); runbook T11 §5o; design/QUESTIONS.md #531–#544 |
@@ -19,7 +19,8 @@ ADR-M69 and ADR-M87 give a run register tools behind one MCP gateway (X04 PR 1 a
 - **One schema per project**, `kdocs_p<project ID without dashes>`, created by the worker. Its tables hold client content (document paths and text) and can be deleted:
   - `chunks` (`sha256`, `model`, `text`, `embedding`): one row per chunk text and model, reused by every index version of the project;
   - `index_versions` (`id`, `base_sha`, `model`, `created_at`): one per base commit and model;
-  - `documents` (`index_id`, `doc_id`, `path`, `content_sha256`) and `document_chunks` (`index_id`, `doc_id`, `ord`, `chunk_sha256`).
+  - `documents` (`index_id`, `doc_id`, `path`, `content_sha256`) and `document_chunks` (`index_id`, `doc_id`, `ord`, `chunk_sha256`);
+  - version 1.2 (X05 PR 2b, QUESTIONS #771): `index_versions.reader_version`, and `converted_texts` (`file_sha256`, `format`, `reader_version`, `markdown`, `sheet_count`, `row_count`, `created_at`): the Markdown the document reader made of an Office or PDF file, so a later build of the same bytes with the same reader does not convert again. The project's read role cannot read `converted_texts`: a run's tool reads chunks only.
 - One role per project, `kdocs_p<…>_read` (no login), may read that schema only. PR 3b gives a run's tool a login in that role (QUESTIONS #535, #537).
 - Chunks are never shared across projects or tenants. The embedding column has no fixed size and no approximate index: a plain search, as K01 measured, is fast enough for a project's documents.
 - The worker connects with the admin login from OpenBao (`kv/worker/knowledge-db`, field `password`; the URL without the password in `SDLC_WORKER_KNOWLEDGE_DB_URL`). Without them the index is off and a run with a `read_documents` tool fails (`tool_unavailable`).
@@ -28,7 +29,7 @@ ADR-M69 and ADR-M87 give a run register tools behind one MCP gateway (X04 PR 1 a
 ### 2.2. The platform's record (D-05 §6.1, migration 0039)
 
 Codes, IDs, hashes, counts and dates only:
-- `knowledge_indexes`: one row per index built, at most one ready (not purged) per tenant, project, base commit and model: the counts (documents, chunks, bytes), `created_at`, `last_used_at`, `purged_at`.
+- `knowledge_indexes`: one row per index built, at most one ready (not purged) per tenant, project, base commit and model: the counts (documents, chunks, bytes), `created_at`, `last_used_at`, `purged_at`. Version 1.2 (migration `0063-knowledge-reader-version`, QUESTIONS #773): the ready key adds the document reader's version (`reader_version`, empty when no converted format is on), so a new reader builds a new index.
 - `knowledge_index_uses` (append-only): which run and intent used which index version, so retention knows when an index is no longer needed.
 
 ### 2.3. Building the index (QUESTIONS #538)
@@ -39,6 +40,13 @@ Codes, IDs, hashes, counts and dates only:
 - **Embeddings.** Through LiteLLM with the **run's own virtual key** (its labels: tenant, project, intent, run, gate G4, agent, data class), so the cost counts for the run (R027). The model is the tool's `model_ref` in the register; it must be one of the contract's `allowed_models`, which G4 already checked for the data class (D-07 §4: `client_restricted` only with a self-hosted model, `prohibited` never). The first model is a self-hosted `bge-m3`.
 - **Limits** (configuration `knowledge.*`): files, bytes per file, total bytes, chunks, chunk size, embedding batch. A repository over a limit, a file the host cannot read, a model call that fails: the run is cancelled (`tool_unavailable`). A run never gets a partial index.
 - The run preparation has 5 minutes (`prepareRun`): the limits keep a first index within it; later runs reuse their chunks.
+- **Office and PDF files** (version 1.2, task X05 PR 2b, ADR-M114, QUESTIONS #766–#773). Off by default. When the project lists formats in `knowledge.converted.formats` (`docx`, `xlsx`, `pptx`, `pdf`), the files of those formats at `base_sha` are read byte for byte (`getFileBytesAtCommit`) and turned into Markdown by the document reader `sdlc-docreader` (`SDLC_WORKER_DOCREADER_URL`, Compose profile `knowledge`). The Markdown then goes through the same chunks, keys and embeddings as a Markdown file.
+  - The reader's version is asked first, before a ready index is looked up: it is part of the index key. A project with no converted format uses an empty version and does not need the reader.
+  - The content hash of a converted file is the SHA-256 of its original bytes (QUESTIONS #772), so the same file in another commit, or another project, is the same document.
+  - The cache: the converted text, by the file's hash, its format and the reader version, in the project's schema (`converted_texts`, QUESTIONS #771). A cache hit does not call the reader. The limits are checked again on cached text.
+  - Limits (`knowledge.converted.*`): bytes per file, characters per document and in total, sheets and rows per workbook, time per file; `max_files` counts Markdown and converted files together.
+  - Errors, each with no index written (QUESTIONS #769) and the run cancelled (`tool_unavailable`): `reader_unavailable` (no reader set up, or the reader does not answer or answers with another version), `document_unreadable` (an encrypted, damaged or wrong-type file), `document_too_large` (over a converted limit), and `file_unreadable` (the Git host cannot read the bytes).
+  - A change of `formats` alone, on the same commit and reader, reuses the ready index until the next commit (QUESTIONS #774, decided: the key stays as it is).
 
 ### 2.4. Retention (FR-44, ADR-M51)
 
@@ -49,6 +57,7 @@ A pass of the retention loop, after the evidence and the Langfuse passes, per pr
 - Order: the row is marked `purged_at` and the audit event written in one transaction, under the row's lock and the intents' locks; only then is the version deleted from `knowledge-db`. So a run never reuses a version whose data is gone. A run that reuses a version moves `last_used_at` under the same row lock.
 - The sweep (`purge` mode): store data that no ready row covers and that is older than one hour is deleted: a version whose delete failed, a version a failed build left without a row, and chunks no version uses. An archived project past its grace with no ready version loses its schema and read role. A version no run recorded a use of is decided only one day after its last use, also for an archive.
 - A build that finds a shared chunk deleted under it (the retention pass ran between its check and its write) checks and writes once more.
+- Version 1.2: deleting an index version also deletes the converted texts of its reader version that no other version holds; the sweep deletes converted texts no version holds once older than its cut-off; deleting the schema deletes them all.
 - The pass follows the loop's mode: `report` only counts what it would delete.
 
 ### 2.5. What a run records (QUESTIONS #533, #536)
@@ -91,3 +100,4 @@ A pass of the retention loop, after the evidence and the Langfuse passes, per pr
 | 0.1 | 2026-10-23 | Claude (task X04 PR 3a) | First version: the store, the platform's record, the indexer, retention, `knowledge_read`, the gateway facts of PR 2 (QUESTIONS #533–#539) |
 | 1.0 | 2026-10-23 | Harry | Accepted, with D-05 1.58 |
 | 1.1 | 2026-10-24 | Claude (task X04 PR 3b) | §2.7: the tool, its per-run login (one OpenBao role per run), its model key, the handoff, the service network and `knowledge_read`, as answered in QUESTIONS #540–#544 (the repository owner, 2026-10-24); with D-05 1.59 |
+| 1.2 | 2026-12-12 | Claude (task X05 PR 2b) | §2.1–§2.4: Office and PDF files converted by the document reader, the cache `converted_texts`, the reader version in the ready key, the content hash of the bytes, the new error codes and their limits (QUESTIONS #771–#774, Harry, 2026-12-12); with D-05 1.78 |

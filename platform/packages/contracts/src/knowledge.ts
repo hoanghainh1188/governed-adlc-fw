@@ -158,6 +158,14 @@ export const KNOWLEDGE_ERROR_CODES = [
   'credentials_unavailable',
   /** X06 (ADR-M108 §2.6): more symbol rows than `code_index.max_symbols`. */
   'too_many_symbols',
+  /**
+   * X05 PR 2b (ADR-M114, QUESTIONS #769, #773): an Office or PDF file the reader cannot read
+   * (corrupt, encrypted, a Git LFS pointer, no text); one over a `knowledge.converted` limit; the
+   * reader is off or does not answer while `knowledge.converted.formats` lists a format.
+   */
+  'document_unreadable',
+  'document_too_large',
+  'reader_unavailable',
 ] as const;
 export type KnowledgeErrorCode = (typeof KNOWLEDGE_ERROR_CODES)[number];
 
