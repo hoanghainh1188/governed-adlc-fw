@@ -351,6 +351,7 @@ interface GitHostAdapter {
   getCommitParents(ref: RepoRef, sha: string): Promise<string[]>;
   compareChangedFiles(ref: RepoRef, base: string, head: string): Promise<string[]>;
   getFileAtCommit(ref: RepoRef, path: string, sha: string): Promise<string>;
+  getFileBytesAtCommit(ref: RepoRef, path: string, sha: string): Promise<Uint8Array>;
   getBranchHead(ref: RepoRef, branch: string): Promise<string>;
   listPaths(ref: RepoRef, sha: string): Promise<string[]>;
   listFolder(ref: RepoRef, sha: string, folder: string): Promise<FolderEntry[]>; // version 1.55: the memory set
