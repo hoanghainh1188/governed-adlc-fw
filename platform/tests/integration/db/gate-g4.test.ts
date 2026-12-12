@@ -859,6 +859,8 @@ describeDb('C06 session 1: gate G4 on PostgreSQL', () => {
           },
           store: {
             ensureProject: () => Promise.resolve(),
+            getConvertedText: () => Promise.resolve(undefined),
+            putConvertedText: () => Promise.resolve(),
             missingChunks: (_p, _m, keys) => Promise.resolve(keys),
             putChunks: () => Promise.resolve(),
             putIndexVersion: (input) => {

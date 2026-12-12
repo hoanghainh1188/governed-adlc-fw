@@ -314,6 +314,8 @@ describeDb('H03b: client purge pass on PostgreSQL', () => {
       ...lifecycle('docs'),
       ensureProject: () => Promise.resolve(),
       missingChunks: () => Promise.resolve([]),
+      getConvertedText: () => Promise.resolve(undefined),
+      putConvertedText: () => Promise.resolve(),
       putChunks: () => Promise.resolve(),
       putIndexVersion: () => Promise.resolve(),
       close: () => Promise.resolve(),
@@ -361,6 +363,8 @@ describeDb('H03b: client purge pass on PostgreSQL', () => {
     const docsStore = {
       ensureProject: () => Promise.resolve(),
       missingChunks: () => Promise.resolve([]),
+      getConvertedText: () => Promise.resolve(undefined),
+      putConvertedText: () => Promise.resolve(),
       putChunks: () => Promise.resolve(),
       putIndexVersion: () => Promise.resolve(),
       deleteIndexVersion: () => Promise.resolve({ chunks: 0 }),

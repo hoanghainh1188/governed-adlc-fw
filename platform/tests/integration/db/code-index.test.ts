@@ -92,6 +92,12 @@ class MemoryDocsStore extends MemoryLifecycle implements KnowledgeStore {
   ensureProject() {
     return Promise.resolve();
   }
+  getConvertedText() {
+    return Promise.resolve(undefined);
+  }
+  putConvertedText() {
+    return Promise.resolve();
+  }
   missingChunks() {
     return Promise.resolve([]);
   }
