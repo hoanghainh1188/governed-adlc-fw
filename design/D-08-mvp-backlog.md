@@ -50,8 +50,8 @@
 | EXT | Other Git hosts first, then other agents, tools for agents, document knowledge: v0.6.0, X12 in v0.7.0 (QUESTIONS #361, #420, #424; v0.5.0 has the X09 spike) | 9 | S×5 · M×2 · L×2 |
 | Models | Self-hosted models: L01 PR 1 and L03 in v0.6.0; then L01 PR 2 and the L03b measurement (QUESTIONS #362, #424) | 3 | S×2 · M×1 |
 | Server | A team on a server: v0.7.0 with O01, O02, H04, H05, V15; v0.8.0 with H02, H03, V16; O03 in v0.10.0; O04, O05 in v0.11.0; toward v1.0 (QUESTIONS #363) | 20 | S×6 · M×14 |
-| Later | Not scheduled yet (was "MVP+1"; U01–U03 were started early there and are done; U07 and U08 are done in v0.8.0) | 23 | S×5 · M×12 · L×6 |
-| **Total** | | **135** | |
+| Later | Not scheduled yet (was "MVP+1"; U01–U03 were started early there and are done; U07 and U08 are done in v0.8.0) | 24 | S×6 · M×12 · L×6 |
+| **Total** | | **136** | |
 
 ### Order and dependencies between milestones
 
@@ -1938,6 +1938,22 @@ flowchart LR
 
 > Note: QUESTIONS #361: when a real project has such documents (Japanese projects: 要件定義書, 設計書). Re-run the K01 spike on them first. QUESTIONS #761 (Harry, 2026-12-12): the spike runs now on fictional documents (PR 1, ADR-M114 accepted: WeKnora's parsers in our own trimmed image) and again on a real project's anonymised documents before X05 is closed. QUESTIONS #762–#765 (Harry, 2026-12-12): PR 2 Office and PDF files in the repository at `base_sha`, PR 3 uploaded files, one wiki connector only for a real project; conversion and embedding in the run preparation with limits and a cache of converted text; wiki tokens per project in OpenBao, used only by the worker
 
+#### X15. Chunks that keep table rows whole (spreadsheets and long paragraphs)
+
+| Size | Depends on | Requirements | Code area |
+|---|---|---|---|
+| S | X05 | FR-33 | platform/packages/core/src/knowledge (chunk.ts), platform/tests/*, design/ADR-M89, CHANGELOG.md |
+
+**Acceptance criteria**
+
+- [ ] AC1: `chunkMarkdown` splits a paragraph longer than `knowledge.chunk_chars` at line ends first, and cuts inside a line only when one line alone is longer than the limit; a row of a converted Excel sheet (one line per row) is never split while it fits
+- [ ] AC2: Optional, decided in the plan: a chunk that continues a table repeats the table's header line, so each chunk names its columns
+- [ ] AC3: Markdown and converted files use the same rule; the chunk key stays the SHA-256 of the model and the text, so the next build of a project embeds the changed chunks once (recorded in CHANGELOG)
+- [ ] AC4: Tests: unit tests of the split (lines, one long line, headings, CRLF); the X05 AC1 test (`docreader/index-ac1.test.ts`) finds a question whose answer was split before (the warehouse codes of `tables-ja.xlsx`)
+- [ ] AC5: ADR-M89 §2.3 states the new rule
+
+> Note: Found in X05 PR 2b (2026-12-12): an Excel sheet becomes one Markdown paragraph, and `chunkMarkdown` cut it every `chunk_chars` characters, sometimes inside a row
+
 #### X06. A code index for agents (Tree-sitter or SCIP and pgvector)
 
 | Size | Depends on | Requirements | Code area |
@@ -2219,6 +2235,7 @@ If a doc is missing or contradictory: add the question to design/QUESTIONS.md an
 | 1.73 | 2026-11-15 | Claude, for Harry's approval | New tasks H08 (break-glass, design first), O08 (webhooks with polling as reconciliation) and H09 (row-level security) in Later, from GitHub issues #519–#521; taken out of "Also later" (QUESTIONS #731–#733) |
 | 1.74 | 2026-11-21 | Claude Code (task A10, PR 3a), approved by Harry | A10 note: PR 3 split into PR 3a (the preparation: `pnpm measure`, `openbao:bootstrap rekey`, the checklist T11 §3.3) and PR 3b (the results of the first deployment on the server) (QUESTIONS #756–#760) |
 | 1.75 | 2026-12-12 | Claude Code (task X05, PR 1), approved by Harry | X05 note: the reader spike runs on fictional documents now (QUESTIONS #761), result ADR-M114 (accepted); sources, timing and credentials decided (QUESTIONS #762–#765) |
+| 1.76 | 2026-12-12 | Claude Code (task X05, PR 2b), approved by Harry | New task X15: chunks that keep table rows whole, found in X05 PR 2b |
 | 1.48 | 2026-10-13 | Claude (task L02, PR 4), approved by Harry | L02 note: the first result table is in D-07 §9; the evaluation was stopped at 53 of 80 runs (QUESTIONS #447) |
 | 1.28 | 2026-10-09 | Claude (task A10), approved by Harry | A10 note: ClickHouse access management done (`sdlc_admin`, ADR-M63 §6, QUESTIONS #330) |
 | 1.27 | 2026-10-09 | Claude (task A10, PR 1), approved by Harry | A10 note: three PRs (TLS everywhere, backups and the drill, the server with the operator; ADR-M63, QUESTIONS #325–#327); code area `openbao/tls.sh` |

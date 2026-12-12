@@ -105,6 +105,7 @@ Generated from the backlog (`scripts/generate-backlog.py`, the same source as [d
 - **V14** Human-effort baseline for the agent report (done, v0.14.0)
 - **H06** An optional stronger sandbox runtime (gVisor or Kata) (done, v0.14.0)
 - **X05** Documents outside the repository (Office, PDF, Confluence, Drive, Backlog)
+- **X15** Chunks that keep table rows whole (spreadsheets and long paragraphs)
 - **X06** A code index for agents (Tree-sitter or SCIP and pgvector) (done, v0.14.0)
 - **X08** Knowledge for people and the G8 learning loop (design first) (done, v0.16.0)
 - **X08a** Intent search and links for people (done, v0.16.0)
