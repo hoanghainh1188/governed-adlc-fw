@@ -227,7 +227,7 @@ services:
         - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)
 
   temporal-schema:
-    image: temporalio/admin-tools:1.32.0
+    image: temporalio/admin-tools:1.32.2
     profiles: [core, observability]
     restart: 'no'
     networks: [sdlc]
@@ -241,7 +241,7 @@ services:
     entrypoint: [/bin/sh, /scripts/setup-schema.sh]
 
   temporal:
-    image: temporalio/server:1.32.0
+    image: temporalio/server:1.32.2
     profiles: [core, observability]
     restart: unless-stopped
     networks: [sdlc]
@@ -270,7 +270,7 @@ services:
       test: [CMD-SHELL, 'nc -z "$$(hostname -i | cut -d" " -f1)" 7233']
 
   temporal-namespace:
-    image: temporalio/admin-tools:1.32.0
+    image: temporalio/admin-tools:1.32.2
     profiles: [core, observability]
     restart: 'no'
     networks: [sdlc]
@@ -286,7 +286,7 @@ services:
     entrypoint: [/bin/sh, /scripts/create-namespace.sh]
 
   temporal-ui:
-    image: temporalio/ui:2.57.0
+    image: temporalio/ui:2.60.0
     profiles: [core, observability]
     restart: unless-stopped
     networks: [sdlc]
