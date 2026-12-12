@@ -24,6 +24,7 @@ const SOURCE_ADAPTERS = [
   'traces-langfuse',
   'knowledge-pgvector',
   'code-treesitter',
+  'docreader',
 ];
 
 export default defineConfig({

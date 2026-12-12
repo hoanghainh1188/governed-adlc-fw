@@ -13,6 +13,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { HttpDocumentReader } from '@sdlc/adapter-docreader';
+import { DocumentReaderError } from '@sdlc/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { repoRoot } from '../../workspace/helpers';
@@ -110,7 +112,15 @@ describe.skipIf(!enabled)('X05 live: the docreader image', () => {
   });
 
   it('runs as user 10001 with a read-only root, no capability and no new privileges', () => {
-    const inspect = JSON.parse(docker('inspect', names[0]!))[0];
+    interface Inspect {
+      readonly Config: { readonly User: string };
+      readonly HostConfig: {
+        readonly ReadonlyRootfs: boolean;
+        readonly CapDrop: string[];
+        readonly SecurityOpt: string[];
+      };
+    }
+    const [inspect] = JSON.parse(docker('inspect', names[0]!)) as [Inspect];
     expect(inspect.Config.User).toBe('10001:10001');
     expect(inspect.HostConfig.ReadonlyRootfs).toBe(true);
     expect(inspect.HostConfig.CapDrop).toEqual(['ALL']);
@@ -202,6 +212,23 @@ describe.skipIf(!enabled)('X05 live: the docreader image', () => {
     expect(big).toEqual({ status: 413, body: { error: 'file_too_large', kind: 'too_large' } });
     const zip = await convert(small, fixture('tables-ja.xlsx'), 'format=xlsx');
     expect(zip).toEqual({ status: 422, body: { error: 'zip_too_large', kind: 'too_large' } });
+  });
+
+  it("the worker's client reads the service: text, version and refusals", async () => {
+    const client = new HttpDocumentReader({ url: base });
+    const limits = { maxChars: 100_000, maxSheets: 20, maxRows: 20_000, timeoutMs: 30_000 };
+    await expect(client.version()).resolves.toBe('weknora-0.9.1-71c32af/1');
+    const doc = await client.convert('xlsx', fixture('tables-ja.xlsx'), limits);
+    expect(doc.sheets).toBe(3);
+    expect(doc.markdown).toContain('char(7)');
+    await expect(
+      client.convert('xlsx', fixture('tables-ja.xlsx'), { ...limits, maxRows: 3 }),
+    ).rejects.toMatchObject({ code: 'document_too_large', reason: 'too_many_rows' });
+    const error = await client
+      .convert('pdf', fixture('requirements-ja.docx'), limits)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DocumentReaderError);
+    expect(error).toMatchObject({ code: 'document_unreadable', reason: 'not_pdf' });
   });
 
   it('refuses to start when a library starts a thread before the first fork', () => {

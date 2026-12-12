@@ -47,6 +47,7 @@ export const EXPECTED_PACKAGES: readonly WorkspacePackage[] = [
     dir: 'platform/packages/adapters/knowledge-pgvector',
     name: '@sdlc/adapter-knowledge-pgvector',
   },
+  { dir: 'platform/packages/adapters/docreader', name: '@sdlc/adapter-docreader' },
   {
     dir: 'platform/packages/adapters/code-treesitter',
     name: '@sdlc/adapter-code-treesitter',
