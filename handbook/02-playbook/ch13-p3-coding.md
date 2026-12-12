@@ -414,6 +414,36 @@ adlc memory revoke shop 3 --reason poisoned
 
 ---
 
+### 13.10.8. Requirement documents outside the repository
+
+Requirements often live outside the repository: a client's Excel sheet, a Word specification, a PDF. A person uploads them to the project, so that runs with the documents tool can search them with the repository's files (Chapter 20 §20.5c, `design/ADR-M89-project-docs-index.md` §2.8).
+
+**Who.** A person with a role in `access.document_write_roles` (default Person A and PM/BrSE; never the viewer) uploads and removes. Everybody who reads the project's intents lists. Only the CLI uploads; the dashboard does not.
+
+**Uploading.**
+
+```
+adlc docs upload shop ./requirements.xlsx --data-class client_confidential
+```
+
+- Formats: `.md`, `.docx`, `.xlsx`, `.pptx`, `.pdf`. The content must match the extension.
+- The data class is required. It is never `prohibited`, and it must be a class the project's AI record allows (Chapter 2 §2.5). Choose the class of the most sensitive content in the file.
+- `--name <name>` gives another name than the file's own (1–200 characters, no slash or backslash).
+- Limits: one Markdown file up to `knowledge.max_file_bytes`; one other file up to `knowledge.converted.max_file_bytes` (default 20 MiB). A project holds up to `knowledge.uploads.max_documents` documents (default 100) and `knowledge.uploads.max_total_bytes` bytes (default 200 MiB).
+- The same file again, with the same data class, does nothing and shows the existing document. With another data class it is refused: remove the document first, then upload it again.
+
+**Listing and removing.**
+
+```
+adlc docs list shop [--all]
+adlc docs remove shop <document ID>
+```
+
+- `list` shows each document's ID, name, format, size, data class, upload date and the last time a run read it. `--all` also shows removed documents.
+- `remove` stops later runs from reading the document. Its content is deleted later, with the evidence retention rules: when the removal and the last read are older than the project's retention (at least 180 days) and no evidence hold is active in the project, when the project is archived, or with a client-data deletion.
+
+**What the platform keeps.** The file and its name are stored in the evidence store. The platform's tables and its audit log hold only the document's ID, a hash of the content, its size, its format and its data class, never its name or text. Runs read uploaded documents from a later version of the platform (task X05 PR 3b).
+
 ## 13.11. Metrics
 
 - G5 events per task (scope drift, budget, loops), broken down by agent and task type.
@@ -463,6 +493,7 @@ adlc memory revoke shop 3 --reason poisoned
 | 0.11 | 2026-10-09 | Claude (docs review PR C2) | §13.10.2 check 6b: the one list of agent instruction files (only the exact pinned path is left out); §13.10.4: "The budgets", the one description with the default amounts (moved from ROLLOUT-GUIDE) |
 | 0.14 | 2026-10-24 | Claude (task X11) | §13.10.4: long runs and small models, context condensing (`run.context_condensing`, rule M35; ADR-M29 §2.10) |
 | 0.15 | 2026-10-24 | Claude (task H04) | §13.10.5: G5 checks the secret scan (`secret_in_diff`, `secret_scan_failed`); new §13.10.5a: the secret scan of the run's diff (ADR-M93, QUESTIONS #586–#590) |
+| 0.22 | 2026-12-12 | Claude Code (task X05, PR 3a) | New §13.10.8: requirement documents outside the repository: `adlc docs upload`, `list` and `remove`, who may, formats, data class, limits, removal and retention (ADR-M89 §2.8, QUESTIONS #781–#785) |
 | 0.21 | 2026-11-14 | Claude (task X13, PR 2) | §13.10.7: what a run reads (the approved set at its base commit, the caps, the data block, `memory_read`) |
 | 0.20 | 2026-11-13 | Claude (task X13, PR 1) | New §13.10.7: agent memory: where it lives, what to write, `memory.mode`, `adlc memory approve`, `list` and `revoke`, removal and erasure (ADR-M74, QUESTIONS #711–#715) |
 | 0.19 | 2026-11-12 | Claude (task O06, PR 2c) | §13.10.2a: one read of the comments for all the projects of a repository; an issue linked to open intents of two projects gets no decision (ADR-M106 1.3 §2.4) |

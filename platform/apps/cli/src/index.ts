@@ -8,6 +8,7 @@ import { t } from '@sdlc/messages';
 import { renderBanner } from './banner.js';
 import { runAdminApi } from './commands/admin-api.js';
 import { runAiRecord } from './commands/ai-record.js';
+import { runDocs } from './commands/docs.js';
 import { runMemory } from './commands/memory.js';
 import { runBreakGlass } from './commands/break-glass.js';
 import { runLesson, runLessons } from './commands/lesson.js';
@@ -52,6 +53,7 @@ const USER_COMMANDS: Readonly<
   escalation: runEscalation,
   'ai-record': runAiRecord,
   memory: runMemory,
+  docs: runDocs,
   lesson: runLesson,
   lessons: runLessons,
   'break-glass': runBreakGlass,

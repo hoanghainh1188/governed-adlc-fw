@@ -26,6 +26,7 @@ export const COMMAND_HELP = {
   escalation: { usage: 'cli.escalation.usage', example: 'cli.help.example.escalation' },
   'ai-record': { usage: 'cli.ai_record.usage', example: 'cli.help.example.ai_record' },
   memory: { usage: 'cli.memory.usage', example: 'cli.help.example.memory' },
+  docs: { usage: 'cli.docs.usage', example: 'cli.help.example.docs' },
   lesson: { usage: 'cli.lesson.usage', example: 'cli.help.example.lesson' },
   lessons: { usage: 'cli.lesson.usage', example: 'cli.help.example.lessons' },
   'break-glass': { usage: 'cli.break_glass.usage', example: 'cli.help.example.break_glass' },

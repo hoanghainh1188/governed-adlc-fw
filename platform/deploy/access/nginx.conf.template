@@ -124,6 +124,22 @@ server {
   location /v1/webhooks/ {
     return 404;
   }
+  # X05 PR 3a (ADR-M89 §2.8): a project's uploaded documents. The only route with a larger body,
+  # equal to the api's DOCUMENT_UPLOAD_BODY_LIMIT_BYTES (50 MiB); the api refuses a large body on
+  # any other route before reading it. Only GET (list) and POST (upload) with a token; the body is
+  # passed on as it arrives, so the api checks the token before it reads, and nothing is spooled.
+  location ~ ^/v1/projects/[a-z0-9][a-z0-9-]*/documents$ {
+    limit_req zone=sdlc_api burst=${SDLC_ACCESS_RATE_BURST} nodelay;
+    limit_except GET POST {
+      deny all;
+    }
+    if ($http_authorization = "") {
+      return 401;
+    }
+    client_max_body_size 50m;
+    proxy_request_buffering off;
+    proxy_pass $sdlc_api;
+  }
   location /v1/ {
     limit_req zone=sdlc_api burst=${SDLC_ACCESS_RATE_BURST} nodelay;
     proxy_pass $sdlc_api;

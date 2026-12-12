@@ -267,6 +267,8 @@ const UPDATABLE: Record<string, readonly string[]> = {
     'reviewed_at',
     'review_overdue_at',
   ],
+  // X05 PR 3a (migration 0065): removed once, purged once, the use date only grows (SDA34).
+  project_documents: ['removed_by', 'removed_at', 'last_used_at', 'purged_at', 'purge_cause'],
   // U05 (migration 0027): seen time only grows; the end is set once (trigger SDA18). No DELETE.
   web_sessions: ['last_seen_at', 'revoked_at', 'end_reason'],
   // U06 (migration 0028): the counter and the last use only grow; revoked once (SDA20). No DELETE.
@@ -427,7 +429,8 @@ describeDb('AC2: migrations on PostgreSQL', () => {
     // users, intents (the follow-up) (0057).
     // H08: break_glass_grants → projects, intents, escalations, users (operator, approver,
     // revoker, reviewer) (0061).
-    expect(fks).toHaveLength(116);
+    // X05 PR 3a: project_documents → projects, users (uploader, remover) (0065).
+    expect(fks).toHaveLength(119);
     for (const fk of fks) {
       expect(fk.on_delete, fk.name).toBe('r'); // RESTRICT: no hard deletes (D-05 D7)
       if (fk.name === 'gate_decisions_voids_fkey') {

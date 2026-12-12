@@ -7,7 +7,7 @@ import { ApiError } from './errors/api-error.js';
 export function parseRequest<T extends z.ZodType>(
   schema: T,
   value: unknown,
-  where: 'body' | 'query' | 'path',
+  where: 'body' | 'query' | 'path' | 'header',
 ): z.infer<T> {
   const result = schema.safeParse(value);
   if (result.success) return result.data;

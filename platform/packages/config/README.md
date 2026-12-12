@@ -61,6 +61,7 @@ escalation:
 | `access.cost_read_roles` | Who may read the cost report of a project or intent (E04, ADR-M45). Default: `person_a`, `person_b`, `pm_brse`, `governance`, `admin`; tenant admins always may; never `viewer` (M28) |
 | `access.evidence_build_roles`, `access.evidence_read_roles` | Who may build, and who may list, show and export, an intent's Evidence Pack (E02, ADR-M48). Defaults: `person_a`, `person_b`, `pm_brse`, `governance`, `admin` (build); the same and `second_approver` (read); tenant admins always may; never `viewer` (M30) |
 | `access.evidence_hold_roles` | Who may put an intent's evidence on hold and release it (E05, ADR-M51); held evidence is never purged. Default `[governance, admin]`; never `viewer` (rule M32) |
+| `access.document_write_roles` | Who may upload and remove the project's documents (`adlc docs`, X05, ADR-M89 §2.8). Default: `person_a`, `pm_brse`; never `viewer` (rule M38). Listing follows `access.intent_read_roles` |
 | `access.eval_roles` | Who may create, change, archive and run the project's evaluation plans (L05, ADR-M82). Default: `person_a`, `person_b`, `governance`, `admin`; tenant admins always may; never `viewer` (M33) |
 | `evaluation.recommendations` | Thresholds of the evaluation recommendation rules (L06, ADR-M83 §2.3): `alpha` (default 0.05, at most 0.1), `min_paired_tasks` (8), `low_ci_first_try_rate` (0.5), `unstable_gap` (0.3), `stopped_at_cap_share` (0.2); shares are between 0 and 1 |
 | `access.metrics_read_roles` | Who may read the gate waiting-time metrics of a project (E06, ADR-M47). Default: `person_a`, `person_b`, `second_approver`, `pm_brse`, `governance`, `admin`; tenant admins always may; never `viewer` (M29) |
@@ -106,6 +107,7 @@ A project may tighten anything. It may **not** loosen these (rules M1–M32; sou
 | M33 | `access.eval_roles` never holds `viewer` (L05, ADR-M82, QUESTIONS #470) |
 | M35 | `run.context_condensing.mode: summarize` needs a context size in `model_context_tokens` and `keep_first` below `max_events`; a run whose model has no size never condenses (X11, ADR-M29 §2.10) |
 | M36 | `memory.max_file_chars` ≤ `memory.max_total_chars`; `memory.mode: read_propose` needs an agent that may run at L2 or higher in `autonomy.max_by_risk` (X13, ADR-M74 §2.2) |
+| M38 | `access.document_write_roles` never holds `viewer` (X05, ADR-M89 §2.8, QUESTIONS #784) |
 
 Other loosening is accepted with a warning: a looser matrix cell, fewer approvals, a higher G6 security threshold (`min_severity`), a working day swapped out of the calendar, shorter working hours (still ≥ 7), or more than 20 holidays in one calendar year. A Run Contract validity above 60 minutes, a run cap above the default and a no-progress window under 5 minutes (`run.loop_detection.no_progress_window_minutes`: a long silent command may stop a healthy run) also give a warning. Adding working days, a longer day or up to 20 holidays a year gives no warning.
 

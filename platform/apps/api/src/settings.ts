@@ -42,6 +42,8 @@ export const EVIDENCE_ACCESS_KEY_FIELD = 'access_key';
 export const EVIDENCE_SECRET_KEY_FIELD = 'secret_key';
 /** The api writes Evidence Packs under this prefix only (SeaweedFS `Write:evidence/packs/*`). */
 export const EVIDENCE_PACK_KEY_PREFIX = 'packs/';
+/** X05 PR 3a (ADR-M89 §2.8): documents uploaded to a project, `documents/<tenant>/<project>/…`. */
+export const DOCUMENT_KEY_PREFIX = 'documents/';
 
 /** The database role of every platform process (ADR-M09 section 2.3). */
 export const DB_USER = 'platform_app';

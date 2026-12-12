@@ -104,7 +104,7 @@ describe('sdlc-worker service', () => {
       /^ {2}worker-evidence-credentials\) cmd_worker_evidence_credentials ;;$/m,
     );
     expect(bootstrap).toMatch(
-      /^cmd_worker_evidence_credentials\(\) \{ pack_evidence_credentials worker sdlcwrkev sdlc-worker; \}$/m,
+      /^cmd_worker_evidence_credentials\(\) \{\n {2}pack_evidence_credentials worker sdlcwrkev sdlc-worker ',Read:evidence\/documents\/\*'\n\}$/m,
     );
   });
 

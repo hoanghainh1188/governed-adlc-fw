@@ -7,6 +7,7 @@ import { parseTenantId, type TenantId } from './tenant-id.js';
 import { AgentApprovalRepository } from './repositories/agent-approvals.js';
 import { AgentRepository } from './repositories/agents.js';
 import { KnowledgeIndexRepository } from './repositories/knowledge-indexes.js';
+import { ProjectDocumentRepository } from './repositories/project-documents.js';
 import { BreakGlassRepository } from './repositories/break-glass.js';
 import { LessonRepository } from './repositories/lessons.js';
 import { MemoryProposalRepository } from './repositories/memory-proposals.js';
@@ -99,6 +100,8 @@ export class TenantScope {
   readonly tools: ToolRepository;
   readonly toolApprovals: ToolApprovalRepository;
   readonly knowledgeIndexes: KnowledgeIndexRepository;
+  /** X05 PR 3a: documents uploaded to a project (migration 0065). */
+  readonly projectDocuments: ProjectDocumentRepository;
   readonly memoryVersions: MemoryVersionRepository;
   /** X13 PR 3b: the memory branches runs pushed (migration 0055). */
   readonly memoryProposals: MemoryProposalRepository;
@@ -162,6 +165,7 @@ export class TenantScope {
     this.tools = new ToolRepository(this.db, this.tenantId);
     this.toolApprovals = new ToolApprovalRepository(this.db, this.tenantId);
     this.knowledgeIndexes = new KnowledgeIndexRepository(this.db, this.tenantId);
+    this.projectDocuments = new ProjectDocumentRepository(this.db, this.tenantId);
     this.memoryVersions = new MemoryVersionRepository(this.db, this.tenantId);
     this.memoryProposals = new MemoryProposalRepository(this.db, this.tenantId);
     this.lessons = new LessonRepository(this.db, this.tenantId);

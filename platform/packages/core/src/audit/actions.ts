@@ -719,6 +719,28 @@ export const AUDIT_ACTIONS = {
     },
   },
   /**
+   * A person uploaded a document to the project (X05 PR 3a, ADR-M89 §2.8, QUESTIONS #781–#785):
+   * its ID, the SHA-256 and size of its bytes, its format and data class. Never its name or text.
+   */
+  'knowledge.document_uploaded': {
+    entityType: 'project',
+    fields: {
+      document_id: 'uuid',
+      sha256: 'sha256',
+      bytes: 'count',
+      format: 'code',
+      data_class: 'code',
+    },
+  },
+  /**
+   * A person removed a document from the project (X05 PR 3a, QUESTIONS #783): later runs no longer
+   * index it; its bytes stay until the retention, archive or client-deletion purge.
+   */
+  'knowledge.document_removed': {
+    entityType: 'project',
+    fields: { document_id: 'uuid', sha256: 'sha256' },
+  },
+  /**
    * A person approved a project's agent memory set (X13, ADR-M74 §2.3): its version, its hash and
    * how (`cli` or `memory_pr`). Never a path or memory text.
    */

@@ -1,8 +1,9 @@
 // The api's evidence store (task E02, ADR-M48 §2.2). The SeaweedFS identity `api-evidence` comes
 // from OpenBao (`kv/api/evidence`, written by `openbao:bootstrap api-evidence-credentials`): it may
-// read `evidence/proposals/*` and `evidence/diffs/*` (to re-check their hashes) and read and write
-// `evidence/packs/*`. A missing credential is a warning at start, not a failure: the pack endpoints
-// then answer `evidence_unavailable`.
+// read `evidence/proposals/*` and `evidence/diffs/*` (to re-check their hashes), and read and
+// write `evidence/packs/*`, `evidence/plans/*` (U10) and `evidence/documents/*` (X05). A missing
+// credential is a warning at start, not a failure: the pack endpoints then answer
+// `evidence_unavailable`.
 import { S3EvidenceStore } from '@sdlc/adapter-evidence-s3';
 import type { SecretReader } from '@sdlc/contracts';
 import type { PlatformLogger } from '@sdlc/core';
@@ -10,6 +11,7 @@ import { t } from '@sdlc/messages';
 import { SecretsError } from '@sdlc/secrets';
 
 import {
+  DOCUMENT_KEY_PREFIX,
   EVIDENCE_ACCESS_KEY_FIELD,
   EVIDENCE_PACK_KEY_PREFIX,
   EVIDENCE_SECRET_KEY_FIELD,
@@ -20,6 +22,11 @@ export interface ApiEvidence {
   readonly store: S3EvidenceStore;
   /** U10 (ADR-M113): writes uploaded plans under `evidence/plans/<tenant>/...`. */
   readonly planStore?: S3EvidenceStore;
+  /**
+   * X05 PR 3a (ADR-M89 §2.8): writes and reads documents uploaded to a project under
+   * `evidence/documents/<tenant>/<project>/...`.
+   */
+  readonly documentStore?: S3EvidenceStore;
   readonly maxItemBytes: number;
 }
 
@@ -62,6 +69,13 @@ export async function openEvidenceStore(
       endpoint: settings.url,
       bucket: settings.bucket,
       keyPrefix: 'plans/',
+      accessKeyId,
+      secretAccessKey,
+    }),
+    documentStore: new S3EvidenceStore({
+      endpoint: settings.url,
+      bucket: settings.bucket,
+      keyPrefix: DOCUMENT_KEY_PREFIX,
       accessKeyId,
       secretAccessKey,
     }),

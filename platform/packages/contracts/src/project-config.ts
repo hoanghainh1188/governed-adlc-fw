@@ -303,6 +303,11 @@ export interface ProjectConfig {
      */
     readonly eval_roles: readonly ProjectRole[];
     /**
+     * Who may upload and remove the project's documents (task X05 PR 3a, ADR-M89 §2.8, QUESTIONS
+     * #784). Reading the list follows `intent_read_roles`. The viewer never (mandatory rule M38).
+     */
+    readonly document_write_roles: readonly ProjectRole[];
+    /**
      * Pairs of roles one person may not hold together on the project (task B13, ADR-M37,
      * QUESTIONS #154): a grant that would give someone both roles of a pair is refused. Person A
      * and Person B always stay apart (mandatory rule M21).
@@ -365,6 +370,16 @@ export interface ProjectConfig {
       readonly max_rows: number;
       /** Time of one conversion. */
       readonly timeout_ms: number;
+    };
+    /**
+     * X05 PR 3a (ADR-M89 §2.8, QUESTIONS #785): documents uploaded to the project (`adlc docs`),
+     * besides the files of the repository. Counted over the documents not removed.
+     */
+    readonly uploads: {
+      /** At most this many uploaded documents per project. */
+      readonly max_documents: number;
+      /** At most this many bytes of uploaded documents per project. */
+      readonly max_total_bytes: number;
     };
   };
   /** The code index for the tool permission `read_code` (X06, ADR-M108 §2.6). */

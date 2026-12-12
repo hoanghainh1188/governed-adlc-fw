@@ -79,7 +79,12 @@ async function makeHarness(options: HarnessOptions = {}): Promise<Harness> {
       method: init?.method ?? 'GET',
       url,
       headers,
-      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+      body:
+        typeof init?.body === 'string'
+          ? (JSON.parse(init.body) as unknown)
+          : init?.body instanceof Uint8Array
+            ? Buffer.from(init.body) // X05: a raw upload
+            : undefined,
     };
     requests.push(request);
     const route = routes[`${request.method} ${url.pathname}`];

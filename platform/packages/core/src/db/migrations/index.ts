@@ -64,6 +64,7 @@ import { migration0061BreakGlass } from './0061-break-glass.js';
 import { migration0062UploadedPlans } from './0062-uploaded-plans.js';
 import { migration0063KnowledgeReaderVersion } from './0063-knowledge-reader-version.js';
 import { migration0064PlanRetention } from './0064-plan-retention.js';
+import { migration0065ProjectDocuments } from './0065-project-documents.js';
 import type { SqlMigration } from './define.js';
 
 export const MIGRATIONS: Readonly<Record<string, SqlMigration>> = {
@@ -131,4 +132,5 @@ export const MIGRATIONS: Readonly<Record<string, SqlMigration>> = {
   '0062-uploaded-plans': migration0062UploadedPlans,
   '0063-knowledge-reader-version': migration0063KnowledgeReaderVersion,
   '0064-plan-retention': migration0064PlanRetention,
+  '0065-project-documents': migration0065ProjectDocuments,
 };

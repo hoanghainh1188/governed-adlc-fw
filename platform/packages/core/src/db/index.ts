@@ -60,6 +60,10 @@ export type { NewEvidenceItem } from './repositories/evidence-items.js';
 export type { NewEvidencePack, StoredPackFile } from './repositories/evidence-packs.js';
 export type { NewEvidenceHold } from './repositories/evidence-holds.js';
 export type {
+  NewProjectDocument,
+  ProjectDocumentTotals,
+} from './repositories/project-documents.js';
+export type {
   LockSelection,
   PurgeSelection,
   RetentionRow,
@@ -145,6 +149,8 @@ export type {
   Tool,
   ToolApproval,
   KnowledgeIndex,
+  ProjectDocument,
+  ProjectDocumentPurgeCause,
   KnowledgeIndexUse,
   ApiToken,
   AuditLogRow,

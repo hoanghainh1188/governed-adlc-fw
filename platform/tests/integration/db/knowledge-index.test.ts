@@ -54,6 +54,7 @@ const LIMITS = {
     max_rows: 100,
     timeout_ms: 5000,
   },
+  uploads: { max_documents: 100, max_total_bytes: 209_715_200 },
 };
 
 /** `knowledge-db` in memory: versions per project, chunks shared by the project's versions. */

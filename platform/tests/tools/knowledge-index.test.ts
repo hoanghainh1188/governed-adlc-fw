@@ -62,6 +62,7 @@ const LIMITS: ProjectConfig['knowledge'] = {
     max_rows: 50,
     timeout_ms: 5000,
   },
+  uploads: { max_documents: 100, max_total_bytes: 209_715_200 },
 };
 
 describe('chunkMarkdown', () => {

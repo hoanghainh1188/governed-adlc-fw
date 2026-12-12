@@ -8,6 +8,8 @@ import {
   AiRecordError,
   MemoryError,
   memoryErrorMessage,
+  ProjectDocumentError,
+  projectDocumentErrorMessage,
   LessonError,
   lessonErrorMessage,
   BreakGlassError,
@@ -115,6 +117,8 @@ export const API_ERROR_CODES = [
   'tool_not_found',
   'tool_refused',
   'memory_refused',
+  'document_refused',
+  'document_not_found',
   'memory_version_not_found',
   'lesson_not_found',
   'lesson_refused',
@@ -211,6 +215,8 @@ const ERROR_MESSAGE_KEYS: Readonly<Record<ApiErrorCode, MessageKey>> = {
   tool_not_found: 'api.error.tool_not_found',
   tool_refused: 'api.error.tool_refused',
   memory_refused: 'api.error.memory_refused',
+  document_refused: 'api.error.document_refused',
+  document_not_found: 'api.error.document_not_found',
   memory_version_not_found: 'api.error.memory_version_not_found',
   lesson_not_found: 'api.error.lesson_not_found',
   break_glass_refused: 'api.error.break_glass_refused',
@@ -452,6 +458,36 @@ export function memoryApiError(error: MemoryError): ApiError {
   );
 }
 
+/**
+ * Refusals on a project's uploaded documents (X05 PR 3a, ADR-M89 §2.8). `reason` is the document
+ * error code.
+ */
+const DOCUMENT: Readonly<Record<ProjectDocumentError['code'], [number, ApiErrorCode]>> = {
+  project_not_found: [404, 'project_not_found'],
+  forbidden: [403, 'forbidden'],
+  project_archived: [409, 'project_archived'],
+  name_invalid: [422, 'document_refused'],
+  format_not_allowed: [422, 'document_refused'],
+  document_empty: [422, 'document_refused'],
+  document_too_large: [413, 'document_refused'],
+  document_invalid: [422, 'document_refused'],
+  ai_record_missing: [409, 'ai_record_missing'],
+  data_class_not_allowed: [409, 'document_refused'],
+  too_many_documents: [409, 'document_refused'],
+  too_many_bytes: [409, 'document_refused'],
+  data_class_differs: [409, 'document_refused'],
+  document_not_found: [404, 'document_not_found'],
+  document_removed: [409, 'document_refused'],
+  store_unavailable: [503, 'evidence_unavailable'],
+};
+
+export function projectDocumentApiError(error: ProjectDocumentError): ApiError {
+  const [status, code] = DOCUMENT[error.code];
+  return new ApiError(status, code, error.code, undefined, undefined, (locale) =>
+    projectDocumentErrorMessage(error, locale),
+  );
+}
+
 /** Lesson refusals (X08b PR 2, ADR-M109 §2.3–§2.5). `reason` is the lesson error code. */
 const LESSON: Readonly<Record<LessonError['code'], [number, ApiErrorCode]>> = {
   intent_not_found: [404, 'intent_not_found'],
@@ -574,6 +610,7 @@ export function toApiError(error: unknown): ApiError {
   if (error instanceof EscalationError) return new ApiError(...ESCALATION[error.code]);
   if (error instanceof EvaluationError) return evaluationApiError(error);
   if (error instanceof MemoryError) return memoryApiError(error);
+  if (error instanceof ProjectDocumentError) return projectDocumentApiError(error);
   if (error instanceof LessonError) return lessonApiError(error);
   if (error instanceof BreakGlassError) return breakGlassApiError(error);
   if (error instanceof AiRecordError) {
