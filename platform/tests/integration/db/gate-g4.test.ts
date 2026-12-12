@@ -902,6 +902,49 @@ describeDb('C06 session 1: gate G4 on PostgreSQL', () => {
       expect(calls.revoked).toContain(`run:${second.id}:${key}`);
       expect(calls.wrapped).toEqual([]);
 
+      // X05 PR 3b (ADR-M89 §2.8): the run preparation reads the project's uploaded documents of
+      // the intent's data class; bytes that differ from the row fail the run closed.
+      const reloaded = await t.reload(intent);
+      const docId = crypto.randomUUID();
+      const docBase = `s3://evidence/documents/${t.f.scope.tenantId}/${reloaded.project_id}/${docId}`;
+      await t.f.scope.projectDocuments.create({
+        id: docId,
+        projectId: reloaded.project_id,
+        sha256: sha256('# Uploaded\n'),
+        bytes: 11,
+        format: 'md',
+        dataClass: reloaded.data_class === 'prohibited' ? 'internal' : reloaded.data_class,
+        storageUri: `${docBase}.bin`,
+        nameUri: `${docBase}.name`,
+        uploadedBy: t.f.users.a,
+      });
+      const evidenceReads: string[] = [];
+      const changed = await prepareRun(
+        t.f.scope,
+        {
+          ...withIndex,
+          knowledge: {
+            ...withIndex.knowledge!,
+            evidence: {
+              get: (uri) => {
+                evidenceReads.push(uri);
+                return Promise.resolve(Buffer.from('# Changed!\n'));
+              },
+            },
+          },
+        },
+        intent.id,
+      );
+      expect(changed).toEqual({ ok: false, reason: 'tool_unavailable' });
+      expect(evidenceReads).toEqual([`${docBase}.bin`, `${docBase}.name`]);
+      const third = (await t.f.scope.runs.listForIntent(intent.id)).at(-1)!;
+      expect(
+        (await t.f.scope.runEvents.list(third.id))
+          .filter((e) => e.event_type === 'knowledge_unavailable')
+          .map((e) => e.payload),
+      ).toEqual([{ reason: 'document_unreadable' }]);
+      await t.f.scope.projectDocuments.remove(reloaded.project_id, docId, t.f.users.a);
+
       const logins: string[] = [];
       const withLogin: PrepareRunDeps = {
         ...withIndex,

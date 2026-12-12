@@ -116,6 +116,41 @@ export class ProjectDocumentRepository extends TenantRepository {
     return this.run(query.orderBy('created_at').orderBy('id').execute());
   }
 
+  /**
+   * X05 PR 3b (ADR-M89 §2.8, QUESTIONS #782): the documents a run's index holds: not removed, not
+   * purged, and of a data class among `classes` (those the intent may use). Ordered by ID.
+   */
+  forIndex(projectId: string, classes: readonly DataClass[]): Promise<ProjectDocument[]> {
+    if (!isUuid(projectId) || classes.length === 0) return Promise.resolve([]);
+    return this.run(
+      this.db
+        .selectFrom('project_documents')
+        .selectAll()
+        .where('tenant_id', '=', this.tenantId)
+        .where('project_id', '=', projectId)
+        .where('removed_at', 'is', null)
+        .where('purged_at', 'is', null)
+        .where('data_class', 'in', [...classes])
+        .orderBy('id')
+        .execute(),
+    );
+  }
+
+  /** X05 PR 3b: the use date of the documents an index holds moves to `at` (never back). */
+  async markUsed(projectId: string, ids: readonly string[], at: Date): Promise<void> {
+    if (!isUuid(projectId) || ids.length === 0 || !ids.every(isUuid)) return;
+    await this.run(
+      this.db
+        .updateTable('project_documents')
+        .set({ last_used_at: sql<Date>`greatest(coalesce(last_used_at, ${at}), ${at})` })
+        .where('tenant_id', '=', this.tenantId)
+        .where('project_id', '=', projectId)
+        .where('id', 'in', [...ids])
+        .where('purged_at', 'is', null)
+        .execute(),
+    );
+  }
+
   /** Counts and bytes of the documents not removed. */
   async totals(projectId: string): Promise<ProjectDocumentTotals> {
     if (!isUuid(projectId)) return { documents: 0, bytes: 0 };

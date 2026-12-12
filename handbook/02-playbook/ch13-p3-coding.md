@@ -442,7 +442,7 @@ adlc docs remove shop <document ID>
 - `list` shows each document's ID, name, format, size, data class, upload date and the last time a run read it. `--all` also shows removed documents.
 - `remove` stops later runs from reading the document. Its content is deleted later, with the evidence retention rules: when the removal and the last read are older than the project's retention (at least 180 days) and no evidence hold is active in the project, when the project is archived, or with a client-data deletion.
 
-**What the platform keeps.** The file and its name are stored in the evidence store. The platform's tables and its audit log hold only the document's ID, a hash of the content, its size, its format and its data class, never its name or text. Runs read uploaded documents from a later version of the platform (task X05 PR 3b).
+**What the platform keeps.** The file and its name are stored in the evidence store. The platform's tables and its audit log hold only the document's ID, a hash of the content, its size, its format and its data class, never its name or text. **What runs read.** A run with the documents tool reads the project's uploaded documents that are not removed and whose data class is the intent's data class or a lower one (`public` < `internal` < `client_confidential` < `client_restricted`). So a `client_restricted` file is never read by an `internal` intent. The agent sees a passage of an uploaded document under the path `uploads/<name>`. After an upload or a removal, the next run builds a new index; a run that started before uses the documents it found. If a stored file is missing or changed, the run fails with the cause `document_unreadable` (Chapter 20 §20.5c): remove the document and upload it again.
 
 ## 13.11. Metrics
 
@@ -493,6 +493,7 @@ adlc docs remove shop <document ID>
 | 0.11 | 2026-10-09 | Claude (docs review PR C2) | §13.10.2 check 6b: the one list of agent instruction files (only the exact pinned path is left out); §13.10.4: "The budgets", the one description with the default amounts (moved from ROLLOUT-GUIDE) |
 | 0.14 | 2026-10-24 | Claude (task X11) | §13.10.4: long runs and small models, context condensing (`run.context_condensing`, rule M35; ADR-M29 §2.10) |
 | 0.15 | 2026-10-24 | Claude (task H04) | §13.10.5: G5 checks the secret scan (`secret_in_diff`, `secret_scan_failed`); new §13.10.5a: the secret scan of the run's diff (ADR-M93, QUESTIONS #586–#590) |
+| 0.23 | 2026-12-12 | Claude Code (task X05, PR 3b) | §13.10.8: what runs read: uploaded documents of the intent's data class or lower, the path `uploads/<name>`, `document_unreadable` (ADR-M89 1.5 §2.8) |
 | 0.22 | 2026-12-12 | Claude Code (task X05, PR 3a) | New §13.10.8: requirement documents outside the repository: `adlc docs upload`, `list` and `remove`, who may, formats, data class, limits, removal and retention (ADR-M89 §2.8, QUESTIONS #781–#785) |
 | 0.21 | 2026-11-14 | Claude (task X13, PR 2) | §13.10.7: what a run reads (the approved set at its base commit, the caps, the data block, `memory_read`) |
 | 0.20 | 2026-11-13 | Claude (task X13, PR 1) | New §13.10.7: agent memory: where it lives, what to write, `memory.mode`, `adlc memory approve`, `list` and `revoke`, removal and erasure (ADR-M74, QUESTIONS #711–#715) |

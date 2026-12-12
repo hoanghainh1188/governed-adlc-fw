@@ -10,6 +10,11 @@
 //   error code with no index written.
 // - X15 (ADR-M89 §2.3, QUESTIONS #776–#777): a paragraph longer than `chunk_chars` splits at line
 //   ends, so a table row stays whole while it fits; only a longer line is cut, by code points.
+// - X05 PR 3b (ADR-M89 §2.8, QUESTIONS #781–#785): uploaded documents join the index as
+//   `uploads/<name>`; only those of the intent's class or lower; their list's hash is part of the
+//   ready index's key; bytes re-checked (size, SHA-256) and any doubt fails closed
+//   (`document_unreadable`); Office and PDF uploads need the reader with no format listed; their
+//   use date moves; the limits count them.
 // The tables and the store: tests/integration/db/knowledge-index.test.ts and
 // tests/integration/knowledge/pgvector-store.test.ts.
 import { GatewayError, LiteLLMEmbedder } from '@sdlc/adapter-model-litellm';
@@ -17,11 +22,13 @@ import { createHash } from 'node:crypto';
 
 import {
   DocumentReaderError,
+  EvidenceError,
   GitHostError,
   KnowledgeError,
   type ConvertedFormat,
   type ConvertedText,
   type ConvertLimits,
+  type DataClass,
   type DocumentReader,
   type KnowledgeIndexInput,
   type KnowledgeStore,
@@ -39,6 +46,8 @@ import {
 } from '../../packages/core/src/knowledge/chunk.js';
 import {
   buildProjectIndex,
+  classesUpTo,
+  uploadsSha256,
   type BuildIndexInput,
   type KnowledgeDeps,
 } from '../../packages/core/src/knowledge/indexer.js';
@@ -256,13 +265,35 @@ interface Row {
   purged: boolean;
 }
 
+/** An uploaded document's row (X05 PR 3b), with its objects in `uploadObjects`. */
+interface FakeUpload {
+  id: string;
+  sha256: string;
+  bytes: string;
+  format: 'md' | ConvertedFormat;
+  data_class: DataClass;
+  storage_uri: string;
+  name_uri: string;
+}
+
 /** A fake `knowledgeIndexes` repository and store, enough for `buildProjectIndex`. */
 function fakes(
   files: Record<string, string>,
-  options: { paths?: () => string[]; binary?: Record<string, Uint8Array> } = {},
+  options: {
+    paths?: () => string[];
+    binary?: Record<string, Uint8Array>;
+    uploads?: FakeUpload[];
+  } = {},
 ) {
   const binary = options.binary ?? {};
-  const rowsById = new Map<string, Row & { readerVersion: string; baseSha?: string }>();
+  const uploads = options.uploads ?? [];
+  const rowsById = new Map<
+    string,
+    Row & { readerVersion: string; baseSha?: string; uploadsSha256?: string }
+  >();
+  const uploadKeys: string[] = [];
+  const classesAsked: DataClass[][] = [];
+  const markedUsed: string[][] = [];
   const created: { readerVersion: string | undefined }[] = [];
   const converted = new Map<string, ConvertedText>();
   const bytesRead: string[] = [];
@@ -273,12 +304,20 @@ function fakes(
   const embedded: string[][] = [];
   let conflictWith: Row | undefined;
   const repo = {
-    findReady: (_p: string, baseSha: string, _m: string, _k: string, readerVersion = '') =>
+    findReady: (
+      _p: string,
+      baseSha: string,
+      _m: string,
+      _k: string,
+      readerVersion = '',
+      uploadsKey = '',
+    ) =>
       Promise.resolve(
         [...rowsById.values()].find(
           (r) =>
             !r.purged &&
             r.readerVersion === readerVersion &&
+            (r.uploadsSha256 ?? '') === uploadsKey &&
             (r.baseSha === undefined || r.baseSha === baseSha),
         ),
       ),
@@ -288,8 +327,10 @@ function fakes(
       documents: number;
       chunks: number;
       readerVersion?: string;
+      uploadsSha256?: string;
     }) => {
       created.push({ readerVersion: input.readerVersion });
+      uploadKeys.push(input.uploadsSha256 ?? '');
       if (conflictWith) {
         rowsById.set(conflictWith.id, { readerVersion: '', ...conflictWith });
         conflictWith = undefined;
@@ -302,6 +343,7 @@ function fakes(
         purged: false,
         readerVersion: input.readerVersion ?? '',
         baseSha: input.baseSha,
+        uploadsSha256: input.uploadsSha256 ?? '',
       };
       rowsById.set(row.id, row);
       return Promise.resolve(row);
@@ -312,7 +354,21 @@ function fakes(
       return Promise.resolve(true);
     },
   };
-  const scope = { tenantId: '11111111-1111-4111-8111-111111111111', knowledgeIndexes: repo };
+  const projectDocuments = {
+    forIndex: (_p: string, classes: readonly DataClass[]) => {
+      classesAsked.push([...classes]);
+      return Promise.resolve(uploads.filter((u) => classes.includes(u.data_class)));
+    },
+    markUsed: (_p: string, ids: readonly string[]) => {
+      markedUsed.push([...ids]);
+      return Promise.resolve();
+    },
+  };
+  const scope = {
+    tenantId: '11111111-1111-4111-8111-111111111111',
+    knowledgeIndexes: repo,
+    projectDocuments,
+  };
   const store: KnowledgeStore = {
     ensureProject: () => Promise.resolve(),
     missingChunks: (_p, _m, keys) => Promise.resolve(keys.filter((k) => !stored.has(k))),
@@ -379,6 +435,9 @@ function fakes(
     created,
     converted,
     bytesRead,
+    uploadKeys,
+    classesAsked,
+    markedUsed,
     conflictOnce: (row: Row) => {
       conflictWith = row;
     },
@@ -772,5 +831,250 @@ describe('buildProjectIndex with Office and PDF files (X05 PR 2b)', () => {
       reader: fakeReader().reader,
       limits: { ...ON(['docx', 'pdf']), max_files: 3 },
     });
+  });
+});
+
+/** Uploaded documents and an evidence store that holds their bytes and names (X05 PR 3b). */
+function uploaded(files: { name: string; content: string; dataClass?: DataClass; id?: string }[]) {
+  const objects = new Map<string, Buffer>();
+  const reads: string[] = [];
+  const rows: FakeUpload[] = files.map((file, i) => {
+    const id = file.id ?? `55555555-5555-4555-8555-${String(i).padStart(12, '0')}`;
+    const content = Buffer.from(file.content, 'utf8');
+    const base = `s3://evidence/documents/t/${PROJECT}/${id}`;
+    objects.set(`${base}.bin`, content);
+    objects.set(`${base}.name`, Buffer.from(file.name, 'utf8'));
+    return {
+      id,
+      sha256: createHash('sha256').update(content).digest('hex'),
+      bytes: String(content.length),
+      format: file.name.slice(file.name.lastIndexOf('.') + 1) as FakeUpload['format'],
+      data_class: file.dataClass ?? 'internal',
+      storage_uri: `${base}.bin`,
+      name_uri: `${base}.name`,
+    };
+  });
+  const evidence = {
+    get: (uri: string, options?: { maxBytes?: number }) => {
+      reads.push(uri);
+      const found = objects.get(uri);
+      if (!found) return Promise.reject(new EvidenceError('not_found'));
+      if (options?.maxBytes !== undefined && found.length > options.maxBytes) {
+        return Promise.reject(new EvidenceError('too_large'));
+      }
+      return Promise.resolve(found);
+    },
+  };
+  return { rows, objects, evidence, reads };
+}
+
+const UPLOADS = [
+  { name: '要件定義書.docx', content: '承認者: 部長', dataClass: 'client_confidential' as const },
+  { name: 'notes.md', content: '# Notes\n\nstock rules', dataClass: 'public' as const },
+  { name: '計画.pdf', content: 'secret plan', dataClass: 'client_restricted' as const },
+];
+
+describe('buildProjectIndex with uploaded documents (X05 PR 3b)', () => {
+  it('indexes the uploads of the intent class or lower as uploads/<name>, reader on (#785)', async () => {
+    const u = uploaded(UPLOADS);
+    const f = fakes(DOCS, { uploads: u.rows });
+    const r = fakeReader();
+    const built = await buildProjectIndex(
+      f.scope,
+      { ...f.deps, reader: r.reader, evidence: u.evidence },
+      input({ dataClass: 'client_confidential' }),
+    );
+    expect(built).toMatchObject({ reused: false, documents: 4 });
+    expect(f.classesAsked).toEqual([['public', 'internal', 'client_confidential']]);
+    const docs = f.versions[0]!.documents;
+    expect(docs.map((d) => d.path)).toEqual([
+      'README.md',
+      'docs/a.md',
+      'uploads/要件定義書.docx',
+      'uploads/notes.md',
+    ]);
+    // The hash of the bytes, as for a repository file (#772).
+    expect(docs[2]!.contentSha256).toBe(u.rows[0]!.sha256);
+    expect(docs[3]!.contentSha256).toBe(u.rows[1]!.sha256);
+    expect(f.embedded.flat()).toContain('# docx\n\n承認者: 部長');
+    expect(f.embedded.flat()).toContain('# Notes\n\nstock rules');
+    // No converted format is listed: an Office upload still needs the reader, and its version.
+    expect(r.calls.map((c) => c.format)).toEqual(['docx']);
+    expect(f.created).toEqual([{ readerVersion: 'weknora-0.9.1-sdlc.1' }]);
+    expect(f.uploadKeys).toEqual([uploadsSha256(u.rows.slice(0, 2))]);
+    expect(f.markedUsed).toEqual([[u.rows[0]!.id, u.rows[1]!.id]]);
+    // The restricted document is never read.
+    expect(u.reads.some((uri) => uri.includes(u.rows[2]!.id))).toBe(false);
+  });
+
+  it('a Markdown-only set needs no reader; no data class means no upload at all', async () => {
+    const u = uploaded([UPLOADS[1]!]);
+    const f = fakes(DOCS, { uploads: u.rows });
+    const built = await buildProjectIndex(
+      f.scope,
+      { ...f.deps, evidence: u.evidence },
+      input({ dataClass: 'public' }),
+    );
+    expect(built.documents).toBe(3);
+    expect(f.created).toEqual([{ readerVersion: '' }]);
+
+    const g = fakes(DOCS, { uploads: u.rows });
+    await buildProjectIndex(g.scope, { ...g.deps, evidence: u.evidence }, input());
+    expect(g.classesAsked).toEqual([]);
+    expect(g.uploadKeys).toEqual(['']);
+    expect(u.reads).toHaveLength(2);
+  });
+
+  it('drops the byte order mark of an uploaded Markdown file before chunking', async () => {
+    const u = uploaded([
+      { name: 'bom.md', content: '\uFEFF# Title\n\nstock rules', dataClass: 'public' },
+    ]);
+    const f = fakes(DOCS, { uploads: u.rows });
+    await buildProjectIndex(
+      f.scope,
+      { ...f.deps, evidence: u.evidence },
+      input({ dataClass: 'public' }),
+    );
+    const texts = f.embedded.flat();
+    expect(texts.some((t) => t.includes('stock rules'))).toBe(true);
+    expect(texts.some((t) => t.includes('\uFEFF'))).toBe(false);
+  });
+
+  it('the uploads hash is in the ready key: same set reused, a new or other set builds again', async () => {
+    const u = uploaded(UPLOADS.slice(0, 2));
+    const f = fakes(DOCS, { uploads: u.rows });
+    const deps = { ...f.deps, reader: fakeReader().reader, evidence: u.evidence };
+    const first = await buildProjectIndex(f.scope, deps, input({ dataClass: 'internal' }));
+    const again = await buildProjectIndex(
+      f.scope,
+      deps,
+      input({ runId: 'r2', dataClass: 'internal' }),
+    );
+    expect(again).toMatchObject({ indexId: first.indexId, reused: true });
+    // A reused index moves the use date too.
+    expect(f.markedUsed).toEqual([[u.rows[1]!.id], [u.rows[1]!.id]]);
+    // A higher class sees one more document: another key, a new index.
+    const wider = await buildProjectIndex(
+      f.scope,
+      deps,
+      input({ runId: 'r3', dataClass: 'client_confidential' }),
+    );
+    expect(wider.reused).toBe(false);
+    expect(wider.indexId).not.toBe(first.indexId);
+    // A removed document (not listed any more): back to the first set's key, reused.
+    const narrower = await buildProjectIndex(
+      f.scope,
+      deps,
+      input({ runId: 'r4', dataClass: 'internal' }),
+    );
+    expect(narrower.indexId).toBe(first.indexId);
+  });
+
+  it('hashes the sorted list of ID, hash and format; empty for none', () => {
+    const u = uploaded(UPLOADS);
+    expect(uploadsSha256([])).toBe('');
+    expect(uploadsSha256(u.rows)).toBe(uploadsSha256([...u.rows].reverse()));
+    const lines = u.rows.map((r) => `${r.id} ${r.sha256} ${r.format}\n`).sort();
+    expect(uploadsSha256(u.rows)).toBe(
+      createHash('sha256').update(lines.join(''), 'utf8').digest('hex'),
+    );
+    expect(uploadsSha256(u.rows.slice(1))).not.toBe(uploadsSha256(u.rows));
+    expect(classesUpTo('public')).toEqual(['public']);
+    expect(classesUpTo('client_restricted')).toEqual([
+      'public',
+      'internal',
+      'client_confidential',
+      'client_restricted',
+    ]);
+    expect(classesUpTo('prohibited')).not.toContain('prohibited');
+  });
+
+  it('fails closed with document_unreadable: other bytes, other size, gone, no store, bad name', async () => {
+    const attempt = async (change: (u: ReturnType<typeof uploaded>) => void, noStore = false) => {
+      const u = uploaded([UPLOADS[1]!]);
+      change(u);
+      const f = fakes(DOCS, { uploads: u.rows });
+      await expect(
+        buildProjectIndex(
+          f.scope,
+          { ...f.deps, ...(noStore ? {} : { evidence: u.evidence }) },
+          input({ dataClass: 'public' }),
+        ),
+      ).rejects.toEqual(new KnowledgeError('document_unreadable'));
+      expect(f.versions).toEqual([]);
+      expect(f.created).toEqual([]);
+      expect(f.markedUsed).toEqual([]);
+    };
+    const bin = (u: ReturnType<typeof uploaded>) => u.rows[0]!.storage_uri;
+    const nameOf = (u: ReturnType<typeof uploaded>) => u.rows[0]!.name_uri;
+    // Same size, other bytes.
+    await attempt((u) => {
+      u.objects.set(bin(u), Buffer.from('# Notes\n\nstock rulez'));
+    });
+    // Other size.
+    await attempt((u) => {
+      u.objects.set(bin(u), Buffer.from('# Notes'));
+    });
+    // The bytes or the name are gone.
+    await attempt((u) => {
+      u.objects.delete(bin(u));
+    });
+    await attempt((u) => {
+      u.objects.delete(nameOf(u));
+    });
+    // A name that is not UTF-8, or empty.
+    await attempt((u) => {
+      u.objects.set(nameOf(u), Buffer.from([0xff, 0xfe]));
+    });
+    await attempt((u) => {
+      u.objects.set(nameOf(u), Buffer.alloc(0));
+    });
+    // No evidence store in the worker.
+    await attempt(() => undefined, true);
+  });
+
+  it('counts uploads against the limits of knowledge.*', async () => {
+    const big = uploaded([{ name: 'big.md', content: 'x'.repeat(10_001) }]);
+    const f = fakes(DOCS, { uploads: big.rows });
+    await expect(
+      buildProjectIndex(
+        f.scope,
+        { ...f.deps, evidence: big.evidence },
+        input({ dataClass: 'internal' }),
+      ),
+    ).rejects.toEqual(new KnowledgeError('file_too_large'));
+
+    const pdf = uploaded([{ name: 'x.pdf', content: 'p'.repeat(1001) }]);
+    const g = fakes(DOCS, { uploads: pdf.rows });
+    await expect(
+      buildProjectIndex(
+        g.scope,
+        { ...g.deps, reader: fakeReader().reader, evidence: pdf.evidence },
+        input({ dataClass: 'internal' }),
+      ),
+    ).rejects.toEqual(new KnowledgeError('document_too_large'));
+
+    const many = uploaded([
+      { name: 'a.md', content: 'a' },
+      { name: 'b.md', content: 'b' },
+    ]);
+    const h = fakes(DOCS, { uploads: many.rows });
+    await expect(
+      buildProjectIndex(
+        h.scope,
+        { ...h.deps, evidence: many.evidence },
+        input({ dataClass: 'internal', limits: { ...LIMITS, max_files: 3 } }),
+      ),
+    ).rejects.toEqual(new KnowledgeError('too_many_files'));
+
+    const office = uploaded([{ name: 'a.docx', content: 'a' }]);
+    const k = fakes(DOCS, { uploads: office.rows });
+    await expect(
+      buildProjectIndex(
+        k.scope,
+        { ...k.deps, evidence: office.evidence },
+        input({ dataClass: 'internal' }),
+      ),
+    ).rejects.toEqual(new KnowledgeError('reader_unavailable'));
   });
 });

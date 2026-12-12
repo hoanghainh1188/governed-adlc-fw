@@ -10,6 +10,9 @@
 //   append-only; no DELETE (grants); a purged index allows a new ready one of the same commit.
 // - X05 PR 2b (migration 0063, QUESTIONS #766, #773): `reader_version` is part of the ready key,
 //   fixed (SDA26) and checked; the table holds codes, IDs, hashes and counts only.
+// - X05 PR 3b (migration 0066, ADR-M89 §2.8, QUESTIONS #782): the uploaded documents of the
+//   intent's class or lower join the index; `uploads_sha256` is part of the ready key (an upload,
+//   a removal builds again), fixed (SDA26) and checked; the documents' use date moves.
 import crypto from 'node:crypto';
 
 import {
@@ -621,12 +624,129 @@ describeDb('X04 PR 3a: the document index on PostgreSQL', () => {
         'purged_at',
         'reader_version',
         'tenant_id',
+        'uploads_sha256',
       ]);
     } finally {
       await owner.end();
     }
     // Purged here, so the later retention tests of this database do not see these rows.
     for (const id of [withReader.indexId, plain.indexId, next.id]) {
+      await w.scope.knowledgeIndexes.markPurged(id, new Date());
+    }
+  });
+
+  it('X05 PR 3b: uploaded documents of the intent class join the index; their hash is in the key', async () => {
+    const w = await world();
+    const objects = new Map<string, Buffer>();
+    const upload = async (
+      name: string,
+      text: string,
+      dataClass: 'internal' | 'client_restricted',
+    ) => {
+      const id = crypto.randomUUID();
+      const bytes = Buffer.from(text, 'utf8');
+      const base = `s3://evidence/documents/${w.scope.tenantId}/${w.projectId}/${id}`;
+      objects.set(`${base}.bin`, bytes);
+      objects.set(`${base}.name`, Buffer.from(name, 'utf8'));
+      return w.scope.projectDocuments.create({
+        id,
+        projectId: w.projectId,
+        sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+        bytes: bytes.length,
+        format: 'md',
+        dataClass,
+        storageUri: `${base}.bin`,
+        nameUri: `${base}.name`,
+        uploadedBy: w.personA,
+      });
+    };
+    const notes = await upload('notes.md', '# Notes\n\nstock rules', 'internal');
+    const secret = await upload('secret.md', '# Secret\n\nclient plan', 'client_restricted');
+    const pathsOf = (indexId: string) => store.versions.get(indexId)!.documents.map((d) => d.path);
+    const build = (runId: string) =>
+      buildProjectIndex(
+        w.scope,
+        {
+          gitHost: {
+            listPaths: () => Promise.resolve(Object.keys(DOCS)),
+            getFileAtCommit: (_ref, path) => Promise.resolve(DOCS[path]!),
+            getFileBytesAtCommit: () => Promise.reject(new Error('not read')),
+          },
+          store,
+          embedder: { embed: (_k, _m, inputs) => Promise.resolve(inputs.map(() => [1, 0])) },
+          evidence: { get: (uri) => Promise.resolve(objects.get(uri)!) },
+        },
+        {
+          ref: { owner: 'org', name: 'pilot-order-inventory' },
+          projectId: w.projectId,
+          baseSha: SHA,
+          model: 'bge-m3',
+          key: new Redacted('sk-run'),
+          runId,
+          intentId: w.intentId,
+          limits: LIMITS,
+          now: new Date(),
+          dataClass: 'internal',
+        },
+      );
+    const first = await build(w.runId);
+    expect(first).toMatchObject({ reused: false, documents: 3 });
+    expect(pathsOf(first.indexId)).toEqual(['README.md', 'docs/a.md', 'uploads/notes.md']);
+    const listed = await w.scope.projectDocuments.forIndex(w.projectId, ['public', 'internal']);
+    expect(listed.map((d) => d.id)).toEqual([notes.id]);
+    const key = crypto
+      .createHash('sha256')
+      .update(`${notes.id} ${notes.sha256} md\n`, 'utf8')
+      .digest('hex');
+    const row = await w.scope.knowledgeIndexes.findReady(
+      w.projectId,
+      SHA,
+      'bge-m3',
+      'docs',
+      '',
+      key,
+    );
+    expect(row).toMatchObject({ id: first.indexId, uploads_sha256: key });
+    // The used document's date moved; the restricted one was never used.
+    expect(
+      (await w.scope.projectDocuments.get(w.projectId, notes.id))?.last_used_at,
+    ).not.toBeNull();
+    expect((await w.scope.projectDocuments.get(w.projectId, secret.id))?.last_used_at).toBeNull();
+    // The same set again: reused.
+    expect(await build(w.runId)).toMatchObject({ indexId: first.indexId, reused: true });
+    // Removed: the key is empty again, a new index without the upload.
+    await w.scope.projectDocuments.remove(w.projectId, notes.id, w.personA);
+    const after = await build(w.runId);
+    expect(after.reused).toBe(false);
+    expect(pathsOf(after.indexId)).toEqual(['README.md', 'docs/a.md']);
+    expect((await w.scope.knowledgeIndexes.findReady(w.projectId, SHA, 'bge-m3'))?.id).toBe(
+      after.indexId,
+    );
+    // A hash that is not a hash: refused. Fixed after insert (SDA26).
+    await expect(
+      w.scope.knowledgeIndexes.create({
+        id: crypto.randomUUID(),
+        projectId: w.projectId,
+        baseSha: 'e'.repeat(40),
+        model: 'bge-m3',
+        uploadsSha256: 'uploads/notes.md',
+        documents: 1,
+        chunks: 1,
+        bytes: 1,
+      }),
+    ).rejects.toThrow();
+    const owner = new pg.Client({ connectionString: urlFor(t.name) });
+    await owner.connect();
+    try {
+      await expect(
+        owner.query(`UPDATE knowledge_indexes SET uploads_sha256 = '' WHERE id = $1`, [
+          first.indexId,
+        ]),
+      ).rejects.toMatchObject({ code: 'SDA26' });
+    } finally {
+      await owner.end();
+    }
+    for (const id of [first.indexId, after.indexId]) {
       await w.scope.knowledgeIndexes.markPurged(id, new Date());
     }
   });
