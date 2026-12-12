@@ -29,13 +29,12 @@ import {
 } from './langfuse-pass.js';
 import { allStores, storeForKind, type KnowledgePurgeDeps } from './knowledge-pass.js';
 import type { RetentionCounts, RetentionMode } from './pass.js';
-import { isFinished, purgeDecision } from './rules.js';
+import { isFinished, purgeDecision, purgedRowFields, urisBelong } from './rules.js';
 
 /** Default grace after `client_data.deletion_approved` (ADR-M97 §2.4). */
 export const DEFAULT_CLIENT_DELETION_GRACE_DAYS = 14;
 
 const DAY_MS = 86_400_000;
-const PREFIXES = ['proposals', 'diffs', 'packs'] as const;
 
 export interface ClientPurgeSettings {
   readonly mode: RetentionMode;
@@ -100,12 +99,6 @@ function errorCode(error: unknown): string {
 export function clientDeletionDue(now: Date, approvedAt: Date | null, graceDays: number): boolean {
   if (approvedAt === null || graceDays < 1) return false;
   return now.getTime() >= approvedAt.getTime() + graceDays * DAY_MS;
-}
-
-function urisBelong(row: RetentionRow, bucket: string, tenantId: string): boolean {
-  return row.uris.every((uri) =>
-    PREFIXES.some((prefix) => uri.startsWith(`s3://${bucket}/${prefix}/${tenantId}/`)),
-  );
 }
 
 function receiptHash(parts: {
@@ -420,13 +413,7 @@ async function purgeOneEvidence(
         actorId: null,
         entityId: intent.id,
         payload: {
-          ...(fresh.kind === 'item'
-            ? { item_id: fresh.id }
-            : {
-                pack_id: fresh.id,
-                pack_version: fresh.packVersion!,
-                markdown_sha256: fresh.markdownSha256!,
-              }),
+          ...purgedRowFields(fresh),
           kind: fresh.evidenceKind,
           sha256: fresh.sha256,
           versions,

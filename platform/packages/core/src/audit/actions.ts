@@ -583,8 +583,9 @@ export const AUDIT_ACTIONS = {
   },
   /**
    * The retention loop deleted every stored version of an evidence file (E05, ADR-M51). The intent
-   * is the entity. `kind` `proposal`, `diff` or `pack` (with `pack_id` and `pack_version`, both
-   * files); `cause` `retention` or `archive`; `versions` how many versions and delete markers were
+   * is the entity. `kind` `proposal`, `diff`, `pack` (with `pack_id` and `pack_version`, both
+   * files) or `plan` (an uploaded plan, with `plan_id` and `plan_version`; migration 0064);
+   * `cause` `retention`, `archive` or `client_deletion`; `versions` how many versions and delete markers were
    * deleted. The row and its hashes stay (D-05 §10.1).
    */
   'evidence.purged': {
@@ -593,6 +594,9 @@ export const AUDIT_ACTIONS = {
       item_id: 'uuid?',
       pack_id: 'uuid?',
       pack_version: 'version?',
+      // U10 fix (migration 0064, ADR-M51 §2.2): an uploaded plan's file; `kind` is `plan`.
+      plan_id: 'uuid?',
+      plan_version: 'version?',
       kind: 'code',
       sha256: 'sha256',
       markdown_sha256: 'sha256?',

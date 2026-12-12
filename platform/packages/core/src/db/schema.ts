@@ -382,6 +382,10 @@ export interface PlansTable {
   /** U10 (migration 0062): SeaweedFS URI of an uploaded plan; null for repo-backed plans. */
   storage_uri: Immutable<string | null>;
   created_at: CreatedAt;
+  /** Migration 0064 (ADR-M51): set once by the purge of an uploaded plan's file; the row stays. */
+  purged_at: ColumnType<Date | null, never, Date>;
+  /** Migration 0064: how far the loop moved the uploaded plan file's object lock; only grows. */
+  lock_extended_until: ColumnType<Date | null, never, Date>;
 }
 
 /**
@@ -1523,6 +1527,9 @@ export const TABLE_COLUMNS = {
     // U10 (migration 0062): uploaded plans.
     'plan_source',
     'storage_uri',
+    // Migration 0064: the retention of uploaded plans.
+    'purged_at',
+    'lock_extended_until',
   ]),
   gate_decisions: columns<GateDecisionsTable>()([
     'id',

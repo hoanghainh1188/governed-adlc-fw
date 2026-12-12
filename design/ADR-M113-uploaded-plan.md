@@ -28,6 +28,11 @@ Support two plan sources on `plans`:
 - File scope (`planned_files`), tool allow-lists (`allowed_tools`), and `change_flags` (forced HITL at G3, dual approval at G7) behave identically to repo-backed plans.
 - On runner execution (PR 2), the runner reads the uploaded plan from `EvidenceStore` and verifies `sha256(bytes) === contract.plan_sha256` and `planned_files` before injecting tasks into the agent prompt (fail-closed on mismatch).
 
+### 2.3. Retention (fix, 2026-12-12; QUESTIONS #786)
+- The file of an uploaded plan is evidence: the worker's retention loop purges it by the rules of ADR-M51 (retention of at least 180 days without the lock bypass, holds, archived projects, client deletion of ADR-M97). The `plans` row and its hash stay; `plans.purged_at` records the purge (migration `0064-plan-retention`, ADR-M51 0.8).
+- Plan versions of one intent with the same bytes share one file and are purged together.
+- The purge identity `worker-purge` has the delete, bypass, legal hold and lock rights on `evidence/plans/*`; it never reads a plan.
+
 ## 3. Rollout split
 - **PR 1 (Core & Schema):** ADR-M113, `oversight.uploaded_plan_risks` config, migration `0062-uploaded-plans`, `PlanRepository` + `submitUploadedPlan`, Evidence Pack support, unit tests.
 - **PR 2 (API, CLI, SeaweedFS IAM & Runner):** `POST /v1/intents/:intent/plans` (`plan_yaml`), `adlc plan submit <INT> --file <path>`, SeaweedFS `evidence/plans/*` permissions in `bootstrap.sh`, and runner `EvidenceStore` plan reader.

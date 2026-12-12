@@ -140,7 +140,7 @@ describe.skipIf(!enabled)(
       new S3RetentionStore({
         endpoint: s3Url,
         bucket: 'evidence',
-        prefixes: ['proposals/', 'diffs/', 'packs/'],
+        prefixes: ['proposals/', 'diffs/', 'packs/', 'plans/'],
         accessKeyId: secret(keys.access_key),
         secretAccessKey: secret(keys.secret_key),
         timeoutMs: 10_000,
@@ -293,6 +293,31 @@ describe.skipIf(!enabled)(
         expect(await purge.deleteAllVersions(stored.uri, { bypassLock: true })).toBe(0);
       } finally {
         proposals.destroy();
+        purge.destroy();
+      }
+    });
+
+    it('worker-purge: deletes every version of an uploaded plan under plans/ (U10 fix, ADR-M51 0.8)', async () => {
+      const api = keysAt('api/evidence');
+      const purge = purger(keysAt('worker/purge'));
+      const tenant = crypto.randomUUID();
+      const plans = writer(api, 'plans/');
+      try {
+        const stored = await plans.put(
+          tenant,
+          'i/plan.yaml',
+          Buffer.from('plan\n'),
+          'application/yaml',
+        );
+        await expect(
+          purge.deleteAllVersions(stored.uri, { bypassLock: false }),
+        ).rejects.toMatchObject({ code: 'forbidden' });
+        expect(await purge.setLegalHold(stored.uri, true)).toBe(1);
+        expect(await purge.setLegalHold(stored.uri, false)).toBe(1);
+        expect(await purge.deleteAllVersions(stored.uri, { bypassLock: true })).toBe(1);
+        expect(await versionsOf(keyOf(stored.uri))).toEqual([]);
+      } finally {
+        plans.destroy();
         purge.destroy();
       }
     });

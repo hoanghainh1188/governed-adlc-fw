@@ -99,7 +99,8 @@ Commands:
   worker-purge-credentials
                        The worker's evidence retention loop (E05, ADR-M51): kv/worker/purge, the
                        identity "worker-purge": List:evidence, and on evidence/proposals/*,
-                       evidence/diffs/*, evidence/packs/*: Write (delete), BypassGovernanceRetention,
+                       evidence/diffs/*, evidence/packs/*, evidence/plans/* (uploaded plans):
+                       Write (delete), BypassGovernanceRetention,
                        PutObjectLegalHold, PutObjectRetention, GetObjectRetention. No read. The old
                        key stops working. Prints no secret. Run it again to rotate, then restart
                        sdlc-worker.
@@ -871,9 +872,10 @@ pack_evidence_credentials() {
 # The worker's purge identity (E05, ADR-M51 §2.3): deletes every version of evidence files whose
 # retention is over (SeaweedFS `Write` includes delete), lists the bucket (versions, the orphan
 # sweep), bypasses the GOVERNANCE lock (archived projects, orphan pack files), and sets legal holds
-# and locks. It never reads a file. Stored at kv/worker/purge.
+# and locks. It never reads a file. Stored at kv/worker/purge. `plans`: uploaded plans (U10,
+# ADR-M113), purged by the same rules (migration 0064).
 PURGE_ACTIONS=''
-for prefix in proposals diffs packs; do
+for prefix in proposals diffs packs plans; do
   for action in Write BypassGovernanceRetention PutObjectLegalHold PutObjectRetention GetObjectRetention; do
     PURGE_ACTIONS="$PURGE_ACTIONS,$action:evidence/$prefix/*"
   done

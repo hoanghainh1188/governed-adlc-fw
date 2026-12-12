@@ -13,6 +13,8 @@
 //   GOVERNANCE lock (FR-44).
 // - A tenant in client-data deletion after its grace period: the same bypass for finished,
 //   not-held evidence (H03b, ADR-M97 §2.1).
+import type { RetentionRow } from '../db/repositories/retention.js';
+
 const DAY_MS = 86_400_000;
 
 /** No row is purged for retention before this age (ADR-M51 §2.4); independent of configuration. */
@@ -144,4 +146,26 @@ export function guardTrips(
 ): boolean {
   const allowed = Math.max(guard.floor, Math.floor((liveRows * guard.percent) / 100));
   return candidates > allowed;
+}
+
+/** The evidence prefixes whose files the retention loop purges (ADR-M51 §2.3; plans: U10). */
+export const EVIDENCE_PREFIXES = ['proposals', 'diffs', 'packs', 'plans'] as const;
+
+/** Whether every URI of the row is in the bucket, under an evidence prefix, in the tenant's folder. */
+export function urisBelong(row: RetentionRow, bucket: string, tenantId: string): boolean {
+  return row.uris.every((uri) =>
+    EVIDENCE_PREFIXES.some((prefix) => uri.startsWith(`s3://${bucket}/${prefix}/${tenantId}/`)),
+  );
+}
+
+/** The fields of `evidence.purged` that name the purged row (IDs, versions and hashes only). */
+export function purgedRowFields(
+  row: RetentionRow,
+):
+  | { item_id: string }
+  | { pack_id: string; pack_version: number; markdown_sha256: string }
+  | { plan_id: string; plan_version: number } {
+  if (row.kind === 'item') return { item_id: row.id };
+  if (row.kind === 'plan') return { plan_id: row.id, plan_version: row.planVersion! };
+  return { pack_id: row.id, pack_version: row.packVersion!, markdown_sha256: row.markdownSha256! };
 }

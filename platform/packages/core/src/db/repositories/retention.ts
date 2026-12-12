@@ -1,6 +1,7 @@
 // Evidence retention (task E05, design/ADR-M51; D-05 §6.6 and §10.1, version 1.33; D-02 FR-44).
-// The rows the worker's retention loop works on: evidence items (proposals, diffs) and Evidence
-// Pack versions whose files are still in the evidence store. Always for one tenant, with
+// The rows the worker's retention loop works on: evidence items (proposals, diffs), Evidence
+// Pack versions and uploaded plans (U10, ADR-M113; migration 0064) whose files are still in the
+// evidence store. Always for one tenant, with
 // `tenant_id = <tenant>` on every table occurrence (D-05 D2, the tenant guard).
 //
 // - An intent's evidence is kept from the intent's end: `intents.updated_at` of a finished intent
@@ -9,6 +10,12 @@
 // - Open intents and intents with an active hold are never selected for the purge.
 // - The selection here is the first filter; `retention/rules.ts` decides again for every row, and
 //   the purge decides a third time under the intent lock before it deletes anything.
+// - Uploaded plans are content-addressed per intent (`plans/<tenant>/<intent>/<sha256>.yaml`): plan
+//   versions with the same bytes share one file, stored (and locked) with the first of them. One
+//   row stands for every not-purged version of the intent with that file: the oldest, whose
+//   `created_at` is when the file was stored. Plans are submitted only while the intent is open,
+//   so every version is older than the intent's end. Repository plans have no file and are never
+//   selected.
 import type { EvidenceKind } from '@sdlc/contracts';
 import { sql, type ExpressionBuilder } from 'kysely';
 
@@ -20,9 +27,9 @@ import { TenantRepository } from './base.js';
 /** Intent statuses that never change again: the retention clock starts there. */
 export const FINISHED_FOR_RETENTION = ['done', 'rejected', 'cancelled', 'blocked'] as const;
 
-export type RetentionRowKind = 'item' | 'pack';
+export type RetentionRowKind = 'item' | 'pack' | 'plan';
 
-/** One evidence item or one pack version, with the facts the retention rules need. */
+/** One evidence item, pack version or uploaded plan, with the facts the retention rules need. */
 export interface RetentionRow {
   readonly kind: RetentionRowKind;
   readonly id: string;
@@ -32,15 +39,17 @@ export interface RetentionRow {
   readonly intentUpdatedAt: Date;
   readonly createdAt: Date;
   readonly lockExtendedUntil: Date | null;
-  /** The files: one for an item, the manifest and the Markdown for a pack. */
+  /** The files: one for an item or a plan, the manifest and the Markdown for a pack. */
   readonly uris: readonly string[];
-  /** The item's kind, or `pack`. */
-  readonly evidenceKind: EvidenceKind | 'pack';
-  /** The item's SHA-256, or the pack's manifest SHA-256. */
+  /** The item's kind, `pack` or `plan`. */
+  readonly evidenceKind: EvidenceKind | 'pack' | 'plan';
+  /** The item's SHA-256, the pack's manifest SHA-256 or the plan's SHA-256. */
   readonly sha256: string;
   /** The pack's Markdown SHA-256. */
   readonly markdownSha256: string | null;
   readonly packVersion: number | null;
+  /** The plan's version (the oldest not-purged version that uses the file). */
+  readonly planVersion: number | null;
 }
 
 export interface PurgeSelection {
@@ -67,6 +76,8 @@ const days = (from: Date, count: number) => new Date(from.getTime() + count * DA
 
 type ItemDb = Database & { e: Database['evidence_items']; i: Database['intents'] };
 type PackDb = Database & { e: Database['evidence_packs']; i: Database['intents'] };
+type Table = 'items' | 'packs' | 'plans';
+const TABLES: readonly Table[] = ['items', 'packs', 'plans'];
 
 function toDate(value: unknown): Date {
   if (value instanceof Date) return value;
@@ -93,8 +104,8 @@ export class RetentionRepository extends TenantRepository {
    */
   async purgeCandidates(selection: PurgeSelection): Promise<RetentionRow[]> {
     if (!isUuid(selection.projectId)) return [];
-    const items = await this.run(
-      this.itemBase()
+    const select = <Q extends Selectable>(qb: Q): Q =>
+      qb
         .where('i.project_id', '=', selection.projectId)
         .where('i.status', 'in', [...FINISHED_FOR_RETENTION])
         .where('e.created_at', '<=', selection.cutoff)
@@ -102,31 +113,16 @@ export class RetentionRepository extends TenantRepository {
         .where((eb) => eb.not(this.held(eb as never, 'e')))
         .orderBy('e.created_at')
         .orderBy('e.id')
-        .limit(selection.limit)
-        .execute(),
-    );
-    const packs = await this.run(
-      this.packBase()
-        .where('i.project_id', '=', selection.projectId)
-        .where('i.status', 'in', [...FINISHED_FOR_RETENTION])
-        .where('e.created_at', '<=', selection.cutoff)
-        .where('i.updated_at', '<=', selection.cutoff)
-        .where((eb) => eb.not(this.held(eb as never, 'e')))
-        .orderBy('e.created_at')
-        .orderBy('e.id')
-        .limit(selection.limit)
-        .execute(),
-    );
-    return merge(items.map(itemRow), packs.map(packRow), selection.limit);
+        .limit(selection.limit) as Q;
+    return this.selectAll(select, selection.limit);
   }
 
   /** How many rows `purgeCandidates` would select without its limit: the base of the guard. */
   async countPurgeCandidates(selection: Omit<PurgeSelection, 'limit'>): Promise<number> {
     if (!isUuid(selection.projectId)) return 0;
-    const count = async (table: 'items' | 'packs') => {
-      const base = table === 'items' ? this.itemBase() : this.packBase();
+    const count = async (table: Table) => {
       const row = await this.run(
-        base
+        (this.base(table) as ReturnType<RetentionRepository['itemBase']>)
           .clearSelect()
           .select((eb) => eb.fn.countAll<string>().as('n'))
           .where('i.project_id', '=', selection.projectId)
@@ -138,7 +134,7 @@ export class RetentionRepository extends TenantRepository {
       );
       return Number(row.n);
     };
-    return (await count('items')) + (await count('packs'));
+    return this.sum(count);
   }
 
   /**
@@ -168,70 +164,40 @@ export class RetentionRepository extends TenantRepository {
           ]),
         ),
       ]);
-    const items = await this.run(
-      this.itemBase()
+    const select = <Q extends Selectable>(qb: Q): Q =>
+      qb
         .where('i.project_id', '=', selection.projectId)
         .where((eb) => due(eb as never))
         .orderBy('e.created_at')
         .orderBy('e.id')
-        .limit(selection.limit)
-        .execute(),
-    );
-    const packs = await this.run(
-      this.packBase()
-        .where('i.project_id', '=', selection.projectId)
-        .where((eb) => due(eb as never))
-        .orderBy('e.created_at')
-        .orderBy('e.id')
-        .limit(selection.limit)
-        .execute(),
-    );
-    return merge(items.map(itemRow), packs.map(packRow), selection.limit);
+        .limit(selection.limit) as Q;
+    return this.selectAll(select, selection.limit);
   }
 
   /** Rows of one intent, not purged, created after `since` (all when null). For the legal hold. */
   async filesOfIntent(intentId: string, since: Date | null): Promise<RetentionRow[]> {
     if (!isUuid(intentId)) return [];
-    const items = await this.run(
-      this.itemBase()
+    const select = <Q extends Selectable>(qb: Q): Q =>
+      qb
         .where('e.intent_id', '=', intentId)
-        .$if(since !== null, (qb) => qb.where('e.created_at', '>', since!))
+        .$if(since !== null, (q) => q.where('e.created_at', '>', since!))
         .orderBy('e.created_at')
-        .orderBy('e.id')
-        .execute(),
-    );
-    const packs = await this.run(
-      this.packBase()
-        .where('e.intent_id', '=', intentId)
-        .$if(since !== null, (qb) => qb.where('e.created_at', '>', since!))
-        .orderBy('e.created_at')
-        .orderBy('e.id')
-        .execute(),
-    );
-    return merge(items.map(itemRow), packs.map(packRow), Number.MAX_SAFE_INTEGER);
+        .orderBy('e.id') as Q;
+    return this.selectAll(select, Number.MAX_SAFE_INTEGER);
   }
 
   /** Rows of the tenant whose files are still stored: the base of the purge guard. */
   async liveCount(): Promise<number> {
-    const [items, packs] = await Promise.all([
-      this.run(
-        this.db
-          .selectFrom('evidence_items')
+    const count = async (table: Table) => {
+      const row = await this.run(
+        (this.base(table) as ReturnType<RetentionRepository['itemBase']>)
+          .clearSelect()
           .select((eb) => eb.fn.countAll<string>().as('n'))
-          .where('tenant_id', '=', this.tenantId)
-          .where('purged_at', 'is', null)
           .executeTakeFirstOrThrow(),
-      ),
-      this.run(
-        this.db
-          .selectFrom('evidence_packs')
-          .select((eb) => eb.fn.countAll<string>().as('n'))
-          .where('tenant_id', '=', this.tenantId)
-          .where('purged_at', 'is', null)
-          .executeTakeFirstOrThrow(),
-      ),
-    ]);
-    return Number(items.n) + Number(packs.n);
+      );
+      return Number(row.n);
+    };
+    return this.sum(count);
   }
 
   /**
@@ -266,12 +232,36 @@ export class RetentionRepository extends TenantRepository {
         .where('i.project_id', '=', projectId)
         .execute(),
     );
-    const rows = [...items, ...packs] as {
+    const plans = await this.run(
+      this.planBase()
+        .clearSelect()
+        .select((eb) => [
+          sql<Date | null>`NULL`.as('purged_at'),
+          'i.status',
+          this.held(eb as never, 'e').as('held'),
+        ])
+        .where('i.project_id', '=', projectId)
+        .execute(),
+    );
+    const purgedPlans = await this.run(
+      this.db
+        .selectFrom('plans as e')
+        .innerJoin('intents as i', (join) =>
+          join.onRef('i.id', '=', 'e.intent_id').on('i.tenant_id', '=', this.tenantId),
+        )
+        .select((eb) => eb.fn.count<string>('e.storage_uri').distinct().as('n'))
+        .where('e.tenant_id', '=', this.tenantId)
+        .where('i.project_id', '=', projectId)
+        .where('e.plan_source', '=', 'uploaded')
+        .where('e.purged_at', 'is not', null)
+        .executeTakeFirstOrThrow(),
+    );
+    const rows = [...items, ...packs, ...plans] as {
       purged_at: Date | null;
       status: string;
       held: boolean;
     }[];
-    const counts = { purged: 0, held: 0, open: 0, remaining: 0 };
+    const counts = { purged: Number(purgedPlans.n), held: 0, open: 0, remaining: 0 };
     for (const row of rows) {
       if (row.purged_at !== null) counts.purged += 1;
       else if (row.held) counts.held += 1;
@@ -295,27 +285,15 @@ export class RetentionRepository extends TenantRepository {
    */
   async clientPurgeCandidates(projectId: string, limit: number): Promise<RetentionRow[]> {
     if (!isUuid(projectId) || limit <= 0) return [];
-    const items = await this.run(
-      this.itemBase()
+    const select = <Q extends Selectable>(qb: Q): Q =>
+      qb
         .where('i.project_id', '=', projectId)
         .where('i.status', 'in', [...FINISHED_FOR_RETENTION])
         .where((eb) => eb.not(this.held(eb as never, 'e')))
         .orderBy('e.created_at')
         .orderBy('e.id')
-        .limit(limit)
-        .execute(),
-    );
-    const packs = await this.run(
-      this.packBase()
-        .where('i.project_id', '=', projectId)
-        .where('i.status', 'in', [...FINISHED_FOR_RETENTION])
-        .where((eb) => eb.not(this.held(eb as never, 'e')))
-        .orderBy('e.created_at')
-        .orderBy('e.id')
-        .limit(limit)
-        .execute(),
-    );
-    return merge(items.map(itemRow), packs.map(packRow), limit);
+        .limit(limit) as Q;
+    return this.selectAll(select, limit);
   }
 
   /**
@@ -323,10 +301,9 @@ export class RetentionRepository extends TenantRepository {
    * may finish only when this is 0 (held and open rows may remain and block completion).
    */
   async clientPurgeableRemaining(): Promise<number> {
-    const count = async (table: 'items' | 'packs') => {
-      const base = table === 'items' ? this.itemBase() : this.packBase();
+    const count = async (table: Table) => {
       const row = await this.run(
-        base
+        (this.base(table) as ReturnType<RetentionRepository['itemBase']>)
           .clearSelect()
           .select((eb) => eb.fn.countAll<string>().as('n'))
           .where('i.status', 'in', [...FINISHED_FOR_RETENTION])
@@ -335,7 +312,7 @@ export class RetentionRepository extends TenantRepository {
       );
       return Number(row.n);
     };
-    return (await count('items')) + (await count('packs'));
+    return this.sum(count);
   }
 
   /** Open intents and active holds that block completing a client purge (H03b AC2). */
@@ -386,6 +363,12 @@ export class RetentionRepository extends TenantRepository {
       );
       return row ? itemRow(row) : undefined;
     }
+    if (kind === 'plan') {
+      const row = await this.run(
+        this.planBase().where('e.id', '=', id).forUpdate('e').executeTakeFirst(),
+      );
+      return row ? planRow(row) : undefined;
+    }
     const row = await this.run(
       this.packBase().where('e.id', '=', id).forUpdate('e').executeTakeFirst(),
     );
@@ -407,8 +390,12 @@ export class RetentionRepository extends TenantRepository {
     return row !== undefined;
   }
 
-  /** Marks the row purged (once). Returns false when it was purged already. */
+  /**
+   * Marks the row purged (once). Returns false when it was purged already. A plan: with every
+   * not-purged version of the intent that uses the same file (the file is gone for all of them).
+   */
   async markPurged(kind: RetentionRowKind, id: string): Promise<boolean> {
+    if (kind === 'plan') return this.markPlanPurged(id);
     const table = kind === 'item' ? 'evidence_items' : 'evidence_packs';
     const result = await this.run(
       this.db
@@ -424,7 +411,7 @@ export class RetentionRepository extends TenantRepository {
 
   /** Records how far the files' lock was moved (only forward). */
   async markLockExtended(kind: RetentionRowKind, id: string, until: Date): Promise<void> {
-    const table = kind === 'item' ? 'evidence_items' : 'evidence_packs';
+    const table = TABLE_NAMES[kind];
     await this.run(
       this.db
         .updateTable(table)
@@ -436,6 +423,63 @@ export class RetentionRepository extends TenantRepository {
         )
         .execute(),
     );
+  }
+
+  private async markPlanPurged(id: string): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    const row = await this.run(
+      this.db
+        .selectFrom('plans')
+        .select(['intent_id', 'storage_uri'])
+        .where('tenant_id', '=', this.tenantId)
+        .where('id', '=', id)
+        .where('plan_source', '=', 'uploaded')
+        .where('purged_at', 'is', null)
+        .executeTakeFirst(),
+    );
+    if (!row?.storage_uri) return false;
+    const result = await this.run(
+      this.db
+        .updateTable('plans')
+        .set({ purged_at: sql<Date>`now()` })
+        .where('tenant_id', '=', this.tenantId)
+        .where('intent_id', '=', row.intent_id)
+        .where('plan_source', '=', 'uploaded')
+        .where('storage_uri', '=', row.storage_uri)
+        .where('purged_at', 'is', null)
+        .executeTakeFirst(),
+    );
+    return Number(result.numUpdatedRows) >= 1;
+  }
+
+  /** Runs one selection on the three tables; oldest first, at most `limit`. */
+  private async selectAll(
+    select: <Q extends Selectable>(qb: Q) => Q,
+    limit: number,
+  ): Promise<RetentionRow[]> {
+    const items = await this.run(select(this.itemBase()).execute());
+    const packs = await this.run(select(this.packBase() as never as Selectable).execute());
+    const plans = await this.run(select(this.planBase() as never as Selectable).execute());
+    return merge(
+      [
+        ...items.map(itemRow),
+        ...(packs as unknown as PackSelect[]).map(packRow),
+        ...(plans as unknown as PlanSelect[]).map(planRow),
+      ],
+      limit,
+    );
+  }
+
+  private base(table: Table) {
+    if (table === 'items') return this.itemBase();
+    if (table === 'packs') return this.packBase();
+    return this.planBase();
+  }
+
+  private async sum(count: (table: Table) => Promise<number>): Promise<number> {
+    let total = 0;
+    for (const table of TABLES) total += await count(table);
+    return total;
   }
 
   private itemBase() {
@@ -482,6 +526,46 @@ export class RetentionRepository extends TenantRepository {
       .where('e.purged_at', 'is', null);
   }
 
+  /**
+   * Uploaded plans, not purged: the oldest version per intent and file (versions with the same
+   * bytes share one content-addressed file, stored with the first of them).
+   */
+  private planBase() {
+    return this.db
+      .selectFrom('plans as e')
+      .innerJoin('intents as i', (join) =>
+        join.onRef('i.id', '=', 'e.intent_id').on('i.tenant_id', '=', this.tenantId),
+      )
+      .select([
+        'e.id',
+        'e.intent_id',
+        'e.version',
+        'e.storage_uri',
+        'e.plan_sha256',
+        'e.created_at',
+        'e.lock_extended_until',
+        'i.status as intent_status',
+        'i.updated_at as intent_updated_at',
+      ])
+      .where('e.tenant_id', '=', this.tenantId)
+      .where('e.plan_source', '=', 'uploaded')
+      .where('e.purged_at', 'is', null)
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('plans as n')
+              .select('n.id')
+              .where('n.tenant_id', '=', this.tenantId)
+              .whereRef('n.intent_id', '=', 'e.intent_id')
+              .whereRef('n.storage_uri', '=', 'e.storage_uri')
+              .where('n.purged_at', 'is', null)
+              .whereRef('n.version', '<', 'e.version'),
+          ),
+        ),
+      );
+  }
+
   /** `EXISTS` an active hold on the row's intent. */
   private held(eb: ExpressionBuilder<ItemDb, 'e'>, alias: 'e') {
     return eb.exists(
@@ -501,6 +585,17 @@ type ItemSelect = Awaited<
 type PackSelect = Awaited<
   ReturnType<ReturnType<RetentionRepository['packBase']>['executeTakeFirstOrThrow']>
 >;
+type PlanSelect = Awaited<
+  ReturnType<ReturnType<RetentionRepository['planBase']>['executeTakeFirstOrThrow']>
+>;
+/** A selection the three tables share (the item query's type, for the shared filters). */
+type Selectable = ReturnType<RetentionRepository['itemBase']>;
+
+const TABLE_NAMES = {
+  item: 'evidence_items',
+  pack: 'evidence_packs',
+  plan: 'plans',
+} as const satisfies Record<RetentionRowKind, string>;
 
 function itemRow(row: ItemSelect): RetentionRow {
   return {
@@ -516,6 +611,7 @@ function itemRow(row: ItemSelect): RetentionRow {
     sha256: row.sha256,
     markdownSha256: null,
     packVersion: null,
+    planVersion: null,
   };
 }
 
@@ -533,12 +629,32 @@ function packRow(row: PackSelect): RetentionRow {
     sha256: row.manifest_sha256,
     markdownSha256: row.markdown_sha256,
     packVersion: (row as Pick<EvidencePack, 'version'>).version,
+    planVersion: null,
   };
 }
 
-/** Both lists, oldest first, at most `limit`. */
-function merge(a: RetentionRow[], b: RetentionRow[], limit: number): RetentionRow[] {
-  return [...a, ...b]
+function planRow(row: PlanSelect): RetentionRow {
+  if (row.storage_uri === null) throw new TypeError('retention: an uploaded plan without a file');
+  return {
+    kind: 'plan',
+    id: row.id,
+    intentId: row.intent_id,
+    intentStatus: row.intent_status,
+    intentUpdatedAt: toDate(row.intent_updated_at),
+    createdAt: toDate(row.created_at),
+    lockExtendedUntil: row.lock_extended_until ? toDate(row.lock_extended_until) : null,
+    uris: [row.storage_uri],
+    evidenceKind: 'plan',
+    sha256: row.plan_sha256,
+    markdownSha256: null,
+    packVersion: null,
+    planVersion: row.version,
+  };
+}
+
+/** The rows, oldest first, at most `limit`. */
+function merge(rows: RetentionRow[], limit: number): RetentionRow[] {
+  return rows
     .sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime() || x.id.localeCompare(y.id))
     .slice(0, limit);
 }

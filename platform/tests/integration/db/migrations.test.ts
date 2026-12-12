@@ -79,7 +79,8 @@ const UPDATABLE: Record<string, readonly string[]> = {
     'human_effort_hours',
   ],
   spec_refs: [],
-  plans: [],
+  // Migration 0064: an uploaded plan's file purged once, its lock only forward (trigger SDA33).
+  plans: ['purged_at', 'lock_extended_until'],
   // Append-only (D-05 D3, B02).
   gate_decisions: [],
   // C02: the state of a run changes until it is final (trigger); its inputs never do.

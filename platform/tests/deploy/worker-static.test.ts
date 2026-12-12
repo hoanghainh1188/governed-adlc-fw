@@ -125,13 +125,14 @@ describe('sdlc-worker service', () => {
     expect(bootstrap).toMatch(
       /^cmd_worker_purge_credentials\(\) \{ s3_credentials worker purge sdlcwrkpg "\$PURGE_ACTIONS" sdlc-worker; \}$/m,
     );
-    // Delete (Write), bypass, legal hold and lock on the three evidence prefixes, list the bucket;
+    // Delete (Write), bypass, legal hold and lock on the four evidence prefixes (plans: U10), list
+    // the bucket;
     // never Read, never another prefix or bucket.
     const actions =
       /^PURGE_ACTIONS=''\n[\s\S]*?^PURGE_ACTIONS="List:evidence\$PURGE_ACTIONS"$/m.exec(
         bootstrap,
       )?.[0];
-    expect(actions).toContain('for prefix in proposals diffs packs; do');
+    expect(actions).toContain('for prefix in proposals diffs packs plans; do');
     expect(actions).toContain(
       'for action in Write BypassGovernanceRetention PutObjectLegalHold PutObjectRetention GetObjectRetention; do',
     );

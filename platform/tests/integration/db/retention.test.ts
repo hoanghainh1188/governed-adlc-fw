@@ -14,6 +14,9 @@
 // - Holds: who (rule M32), the legal hold set and taken off in the store, released once.
 // - Tenants: a pass never touches another tenant's files; a URI outside the tenant is refused.
 // - The orphan sweep under `packs/`.
+// - Uploaded plans (U10 fix, migration 0064, ADR-M51 §2.2): their files under `plans/` follow the
+//   same rules (retention, report mode, open and held intents, archive, lock); versions that share
+//   one file are purged together; repository plans have no file and are never touched.
 import crypto from 'node:crypto';
 
 import { createSimplePolicyEngine } from '@sdlc/adapter-policy-simple';
@@ -291,6 +294,50 @@ describeDb('E05 PR 1: evidence retention on PostgreSQL', () => {
     store.write(`${base}/pack.md`, createdAt);
     return { id, uris: [`${base}/manifest.json`, `${base}/pack.md`] };
   }
+
+  /**
+   * An uploaded plan version (U10) of `of`, its file written to the store at `createdAt`. With
+   * `sameAs`, the version reuses that version's file (content-addressed, nothing written).
+   */
+  async function uploadedPlan(
+    w: World,
+    of: Intent,
+    createdAt: Date,
+    sameAs?: { uri: string; sha256: string },
+  ) {
+    const sha256 = sameAs?.sha256 ?? SHA(crypto.randomUUID());
+    const uri = sameAs?.uri ?? `s3://evidence/plans/${w.tenantId}/${of.id}/${sha256}.yaml`;
+    const row = await w.scope.plans.submit(of.id, {
+      actorType: 'human',
+      actorId: w.personA,
+      plannedFiles: ['src/orders.ts'],
+      planSha256: sha256,
+      uploaded: { storageUri: uri, allowedTools: ['file_editor'] },
+    });
+    await tamper(t.name, 'UPDATE plans SET created_at = $1 WHERE id = $2', [createdAt, row.id]);
+    if (!sameAs) store.write(uri, createdAt);
+    return { id: row.id, uri, sha256, version: row.version };
+  }
+
+  /** A plan version read from the repository (B09): no file in the store. */
+  async function repoPlan(w: World, of: Intent, createdAt: Date) {
+    const row = await w.scope.plans.submit(of.id, {
+      actorType: 'human',
+      actorId: w.personA,
+      plannedFiles: ['src/orders.ts'],
+      planSha256: SHA(crypto.randomUUID()),
+      file: { commitSha: 'a'.repeat(40), allowedTools: ['file_editor'] },
+    });
+    await tamper(t.name, 'UPDATE plans SET created_at = $1 WHERE id = $2', [createdAt, row.id]);
+    return { id: row.id };
+  }
+
+  const planDates = async (id: string) =>
+    t.owner
+      .selectFrom('plans')
+      .select(['purged_at', 'lock_extended_until'])
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
 
   const purgedAt = async (table: 'evidence_items' | 'evidence_packs', id: string) =>
     (
@@ -632,6 +679,181 @@ describeDb('E05 PR 1: evidence retention on PostgreSQL', () => {
         (e) => e.action === 'evidence.orphan_swept',
       );
       expect(events.map((e) => e.payload)).toEqual([{ pack_id: orphanId, files: 1, versions: 1 }]);
+    });
+  });
+
+  describe('uploaded plans (U10 fix, migration 0064)', () => {
+    it('purges the plan file of a finished intent after the retention, with every version that shares it', async () => {
+      const w = await world();
+      const done = await intent(w, 'done', at(1));
+      const first = await uploadedPlan(w, done, T0);
+      // The same bytes submitted again: a new version, the same content-addressed file.
+      const again = await uploadedPlan(w, done, at(0.5), first);
+      const other = await uploadedPlan(w, done, at(0.8));
+      const fromRepo = await repoPlan(w, done, at(0.9));
+
+      await pass(at(180));
+      expect(store.files.has(first.uri)).toBe(true);
+      expect((await planDates(first.id)).purged_at).toBeNull();
+
+      await pass(at(182));
+      expect(store.files.has(first.uri)).toBe(false);
+      expect(store.files.has(other.uri)).toBe(false);
+      // Retention never sends the bypass: the bucket's lock is over.
+      expect(store.calls.filter((c) => c.startsWith('delete:bypass'))).toEqual([]);
+      for (const id of [first.id, again.id, other.id]) {
+        expect((await planDates(id)).purged_at).not.toBeNull();
+      }
+      // A repository plan has no file: never purged, never marked.
+      expect((await planDates(fromRepo.id)).purged_at).toBeNull();
+      const events = (await auditOf(w, done.id)).filter((e) => e.action === 'evidence.purged');
+      expect(events.map((e) => e.payload)).toEqual(
+        expect.arrayContaining([
+          {
+            plan_id: first.id,
+            plan_version: first.version,
+            kind: 'plan',
+            sha256: first.sha256,
+            versions: 1,
+            cause: 'retention',
+          },
+          expect.objectContaining({ plan_id: other.id, kind: 'plan' }),
+        ]),
+      );
+      expect(events).toHaveLength(2);
+      // Nothing left: the next pass deletes nothing of this intent again.
+      store.calls.length = 0;
+      await pass(at(183));
+      expect(store.calls.filter((c) => c.includes(done.id))).toEqual([]);
+    });
+
+    it('report mode counts the plan file and deletes nothing', async () => {
+      const w = await world();
+      const done = await intent(w, 'cancelled', T0);
+      const plan = await uploadedPlan(w, done, T0);
+      const counted = await pass(at(200), { mode: 'report' });
+      expect(counted.eligible).toBeGreaterThanOrEqual(1);
+      expect(counted.purged).toBe(0);
+      expect(store.files.has(plan.uri)).toBe(true);
+      expect(store.calls.filter((c) => c.startsWith('delete:'))).toEqual([]);
+      expect((await planDates(plan.id)).purged_at).toBeNull();
+    });
+
+    it('never purges the plan of an open intent; a held intent keeps its plan file under a legal hold', async () => {
+      const w = await world();
+      const open = await intent(w, 'paused', T0);
+      const openPlan = await uploadedPlan(w, open, T0);
+      const held = await intent(w, 'done', T0);
+      const heldPlan = await uploadedPlan(w, held, T0);
+      await holdEvidence(w.scope, { userId: w.governance }, held.code, null);
+
+      await pass(at(400));
+      expect(store.files.has(openPlan.uri)).toBe(true);
+      expect(store.files.has(heldPlan.uri)).toBe(true);
+      expect(store.files.get(heldPlan.uri)?.legalHold).toBe(true);
+
+      await releaseEvidenceHold(w.scope, { userId: w.governance }, held.code);
+      await pass(at(401));
+      expect(store.files.has(heldPlan.uri)).toBe(false);
+      expect(store.files.has(openPlan.uri)).toBe(true);
+    });
+
+    it('moves the lock of a plan file forward for a longer project retention', async () => {
+      const w = await world('retention:\n  evidence_retention_days: 365\n');
+      const open = await intent(w, 'paused', T0);
+      const plan = await uploadedPlan(w, open, T0);
+      await pass(at(170));
+      expect(store.files.get(plan.uri)?.lockUntil).toEqual(at(170 + 365));
+      expect((await planDates(plan.id)).lock_extended_until).toEqual(at(170 + 365));
+    });
+
+    it('purges the plan file of an archived project with the lock bypass and counts it in project.purged', async () => {
+      const w = await world();
+      const yesterday = new Date(Date.now() - DAY);
+      const done = await intent(w, 'done', yesterday);
+      const plan = await uploadedPlan(w, done, yesterday);
+      await archiveProject(w.scope, { type: 'human', userId: w.admin }, 'shop');
+      const archivedAt = (await auditOf(w, w.projectId)).find(
+        (e) => e.action === 'project.archived',
+      )!.occurred_at;
+      const day = (n: number) => new Date(new Date(archivedAt).getTime() + n * DAY);
+      await pass(day(0));
+      await pass(day(8));
+      expect(store.files.has(plan.uri)).toBe(false);
+      expect(store.calls).toContain(`delete:bypass:${plan.uri}`);
+      const purged = (await auditOf(w, w.projectId)).filter((e) => e.action === 'project.purged');
+      expect(purged.map((e) => e.payload)).toEqual([
+        { intents: 1, purged: 1, held: 0, langfuse: 'not_deployed' },
+      ]);
+    });
+
+    it('refuses a plan URI outside the tenant folder', async () => {
+      const w = await world();
+      const done = await intent(w, 'done', T0);
+      const uri = `s3://evidence/plans/${crypto.randomUUID()}/${done.id}/${SHA('x')}.yaml`;
+      await uploadedPlan(w, done, T0, { uri, sha256: SHA('x') });
+      store.write(uri, T0);
+      await pass(at(400));
+      expect(store.files.has(uri)).toBe(true);
+      expect(logs.some((l) => l.event === 'retention.uri_unexpected')).toBe(true);
+    });
+
+    it('trigger SDA33: purged_at once, the lock only forward, other columns fixed, no delete; repository plans get neither date', async () => {
+      const w = await world();
+      const done = await intent(w, 'done', T0);
+      const plan = await uploadedPlan(w, done, T0);
+      const fromRepo = await repoPlan(w, done, T0);
+      const app = t.appAs(w.tenantId);
+      await app
+        .updateTable('plans')
+        .set({ lock_extended_until: at(400) })
+        .where('id', '=', plan.id)
+        .execute();
+      await expect(
+        app
+          .updateTable('plans')
+          .set({ lock_extended_until: at(300) })
+          .where('id', '=', plan.id)
+          .execute(),
+      ).rejects.toMatchObject({ code: 'SDA33' });
+      await app
+        .updateTable('plans')
+        .set({ purged_at: at(500) })
+        .where('id', '=', plan.id)
+        .execute();
+      await expect(
+        app
+          .updateTable('plans')
+          .set({ purged_at: at(600) })
+          .where('id', '=', plan.id)
+          .execute(),
+      ).rejects.toMatchObject({ code: 'SDA33' });
+      await expect(
+        app
+          .updateTable('plans')
+          .set({ purged_at: at(500) })
+          .where('id', '=', fromRepo.id)
+          .execute(),
+      ).rejects.toMatchObject({ code: '23514' });
+      // platform_app has no UPDATE grant on any other column, and the owner meets the trigger.
+      await expect(
+        app
+          .updateTable('plans')
+          .set({ plan_sha256: SHA('other') } as never)
+          .where('id', '=', plan.id)
+          .execute(),
+      ).rejects.toMatchObject({ code: '42501' });
+      await expect(
+        t.owner
+          .updateTable('plans')
+          .set({ plan_sha256: SHA('other') } as never)
+          .where('id', '=', plan.id)
+          .execute(),
+      ).rejects.toMatchObject({ code: 'SDA33' });
+      await expect(app.deleteFrom('plans').where('id', '=', plan.id).execute()).rejects.toThrow();
+      await expect(
+        t.owner.deleteFrom('plans').where('id', '=', plan.id).execute(),
+      ).rejects.toThrow();
     });
   });
 
