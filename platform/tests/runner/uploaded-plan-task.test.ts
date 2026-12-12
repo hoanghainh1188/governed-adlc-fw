@@ -56,6 +56,8 @@ function stubScopeAndContract(): {
     plan_source: 'uploaded',
     storage_uri: STORAGE_URI,
     created_at: new Date('2026-11-22T00:00:00Z'),
+    purged_at: null,
+    lock_extended_until: null,
   };
   const spec: SpecRef = {
     id: 'spec-1',

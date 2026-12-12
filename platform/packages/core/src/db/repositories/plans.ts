@@ -55,6 +55,9 @@ const SCALAR_COLUMNS = [
   'plan_source',
   'storage_uri',
   'created_at',
+  // Migration 0064: the retention of an uploaded plan's file.
+  'purged_at',
+  'lock_extended_until',
 ] as const;
 // `pg` does not parse arrays of custom enum types; read them as text[].
 const changeFlags = sql<ChangeFlag[]>`change_flags::text[]`.as('change_flags');

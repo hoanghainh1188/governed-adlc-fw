@@ -59,11 +59,12 @@ What existed before E05:
 
 ### 2.2. When evidence is purged
 
-- **One clock per intent.** An intent's rows (its evidence items and every pack version) are purged when `now ≥ max(intent end, row created) + evidence_retention_days`.
+- **One clock per intent.** An intent's rows (its evidence items, every pack version and, from version 0.8, the files of its uploaded plans) are purged when `now ≥ max(intent end, row created) + evidence_retention_days`.
   - The intent end is `intents.updated_at` of a finished intent (`done`, `rejected`, `cancelled`, `blocked`): the time of its final move. For `done` that is the G8 move, which seals the pack in the same transaction.
   - A finished intent never moves again. If its `updated_at` ever moved, the purge would only come later.
 - **Open intents are never purged**, whatever their age.
 - **Sealed and unsealed pack versions are purged together**, with the intent's evidence (ADR-M48 §2.7).
+- **Uploaded plans** (version 0.8; U10, ADR-M113 §2.3; QUESTIONS #786): the file of a plan with `plan_source = 'uploaded'` (`plans/<tenant>/<intent>/<sha256>.yaml`) follows the same rules: retention, holds, archive, client deletion (ADR-M97) and the lock. Plan versions with the same bytes share one content-addressed file; the oldest not-purged version stands for them, and they are marked purged together. The row and its hash stay: `plans.purged_at` is set once, `plans.lock_extended_until` only grows (migration `0064-plan-retention`, trigger `SDA33`). `evidence.purged` names `plan_id` and `plan_version`, with kind `plan`. A plan read from the repository has no file and is never touched.
 - **Effective retention:** project config `retention.evidence_retention_days`, read at purge time. There is no tenant-level override in the MVP (`tenants` has no such column; D-05 §10.1 now says MVP+1).
 - **A configuration that cannot be loaded** (drift, a hash mismatch) purges nothing for retention and moves no lock (fail closed, `retention.config_unavailable`).
 
@@ -72,13 +73,13 @@ What existed before E05:
 - **Created by** `pnpm openbao:bootstrap worker-purge-credentials` (runbook T11 §5j). Stored at `kv/worker/purge`; the `worker` AppRole already reads `kv/data/worker/*`.
 - **Rights:**
   - `List:evidence` (versions, the orphan sweep);
-  - on `evidence/proposals/*`, `evidence/diffs/*` and `evidence/packs/*`: `Write` (which includes delete), `BypassGovernanceRetention`, `PutObjectLegalHold`, `PutObjectRetention`, `GetObjectRetention`.
+  - on `evidence/proposals/*`, `evidence/diffs/*`, `evidence/packs/*` and (version 0.8) `evidence/plans/*`: `Write` (which includes delete), `BypassGovernanceRetention`, `PutObjectLegalHold`, `PutObjectRetention`, `GetObjectRetention`.
   - **No `Read`**: it never sees content. Checked live.
 - **The bootstrap helper is now generic** (`s3_credentials`): the api's and the worker's evidence identities use it too, unchanged.
 - **Adapter:** `S3RetentionStore` (`@sdlc/adapter-evidence-s3`) implements `EvidenceRetentionStore` (`@sdlc/contracts`):
   - `deleteAllVersions` lists every version and delete marker of exactly the key, deletes each, and checks that none is left;
   - `setLegalHold`, `extendLock` (never shortens), `listKeys`;
-  - a URI outside the bucket or the three prefixes is refused.
+  - a URI outside the bucket or the four prefixes is refused.
 - **Settings:**
   - `SDLC_WORKER_RETENTION_URL` (`off` = no loop), `_BUCKET`, `_SECRET_PATH`;
   - `_MODE` (`report` | `purge`, default `report`);
@@ -260,3 +261,4 @@ Tests use a fake clock: day 179 is kept and day 181 purged. They also cover a co
 | 0.5 | 2026-10-04 | Claude (task A12) | §2.1 and §4: gap 5 closed by ADR-M52 |
 | 0.6 | 2026-10-05 | Claude (task E08) | §2.6, §2.8 and §4: the Langfuse purge is a step of the pass; `project.purged` waits for it (`purged`, `not_deployed`); the open item closed by ADR-M53 |
 | 0.7 | 2026-10-16 | Harry | Accepted (the design is built and merged; open items stay follow-ups) |
+| 0.8 | 2026-12-12 | Claude Code (U10 plan purge fix), approved by Harry (QUESTIONS #786) | §2.2, §2.3: the files of uploaded plans (U10, ADR-M113) are purged by the same rules; `worker-purge` gets the prefix `evidence/plans/*`; migration `0064-plan-retention` |

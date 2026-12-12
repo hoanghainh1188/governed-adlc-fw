@@ -130,6 +130,8 @@ function stubScope(options: { riskTier: RiskTier; configYaml?: string; initialPl
           plan_source: 'uploaded',
           storage_uri: uploaded.storageUri,
           created_at: new Date('2026-11-22T00:00:00Z'),
+          purged_at: null,
+          lock_extended_until: null,
         };
         submitted.push(plan);
         return Promise.resolve(plan);
