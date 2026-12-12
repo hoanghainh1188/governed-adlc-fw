@@ -9,7 +9,7 @@ The repo is written in English. Most readers are **not native English speakers**
 - Prefer **verbs** to long noun phrases: "check the code", not "perform verification of the code".
 - Use the **same word for the same thing** every time (see the glossary and the codes table). Do not vary words for style.
 - Explain a technical term **the first time** it appears: "sandbox (an isolated environment)".
-- Keep names, codes and commands exactly as they are: G1–G8, `sdlc`, GitHub, OpenBao.
+- Keep names, codes and commands exactly as they are: G1–G8, `adlc`, GitHub, OpenBao.
 - Use lists and tables for anything with more than two items.
 - Put dates as `YYYY-MM-DD`.
 

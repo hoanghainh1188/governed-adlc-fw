@@ -116,7 +116,7 @@ You can decide a gate by writing a comment on the GitHub issue or pull request o
 | `/request-changes G3 <reason>` | A request for changes. The reason is required |
 
 - Gates G1, G2 and G3 can be decided by comment; G4 and G5 when they wait for a person (Chapter 13 §13.10); G6 when CI passed and it waits for Person B, or within its block window (Chapter 14 §14.10.2); G7 by `/reject G7` and `/request-changes G7` only (approve with a pull request review, Chapter 15 §15.10.1); G8, the release, when it waits for Person B (Chapter 15 §15.10.3).
-- The reason may start with a reason code: `spec_unclear`, `tests_insufficient`, `security_finding`, `out_of_scope`, `policy_denied`, `budget_exceeded`, `ci_failed`, `ai_record_missing`, `data_class_not_allowed`, `expired`, `input_mismatch`, `scope_mismatch`, `other`. A code other than `other` may stand alone: `/reject G2 spec_unclear` is accepted. `other` alone is not a reason: `/reject G2 other` without text is refused. Without a code, the platform records `other`, and you must write a sentence. Example: `/reject G2 spec_unclear AC2 does not say which warehouse`.
+- The reason may start with a reason code from `GATE_REASON_CODES`: `spec_unclear`, `tests_insufficient`, `security_finding`, `out_of_scope`, `policy_denied`, `budget_exceeded`, `ci_failed`, `ai_record_missing`, `data_class_not_allowed`, `expired`, `input_mismatch`, `scope_mismatch`, `agent_not_runnable`, `instructions_mismatch`, `autonomy_not_allowed`, `instructions_unpinned`, `run_cap_reached`, `merged_before_approval`, `tool_not_runnable`, `secret_in_diff`, `secret_scan_failed`, `review_too_large`, `review_size_unknown`, `generated_change`, `mechanical_change`, `cannot_split`, `dependency_finding`, `dependency_scan_failed`, `other` (at G5 over review limits, `/approve G5 <reason_code>` uses one of `generated_change`, `mechanical_change`, `cannot_split`, Chapter 13 §13.10.5b). A code other than `other` may stand alone: `/reject G2 spec_unclear` is accepted. `other` alone is not a reason: `/reject G2 other` without text is refused. Without a code, the platform records `other`, and you must write a sentence. Example: `/reject G2 spec_unclear AC2 does not say which warehouse`.
 - The reason text stays in your comment. The platform stores only the reason code and a link to the comment, because its records are kept for years and can never be edited. Write the reason so that it can stay on GitHub, and do not put personal or client data in it.
 - Only new comments count. **Editing a comment never changes a decision.** To change your mind, write a new comment.
 - Text on later lines, quoted text (`> /approve G3`) and commands inside code blocks are not read.
@@ -169,7 +169,7 @@ The agent kept the old export format because AGENTS.md did not name the new one.
 - The platform **passes** the gate by itself when its conditions hold:
   - G2: a spec with at least one acceptance criterion is linked ([§19.8c](#g2-acceptance-criteria));
   - G3: a plan with at least one planned file is submitted, and no change flag forces HITL (for example `migration`; Chapter 12).
-- It posts a status comment that mentions the people of the gate (G2: Person A; G3: Person B) and says **until when you can block it**. This is the **block window**: 4 working hours by default (project setting `oversight.hotl_block_window`, counted on the project's working calendar).
+- It posts a status comment that mentions the people of the gate (G2: Person A; G3: Person B) and says **until when you can block it**. This is the **block window**: 4 working hours by default (project setting `oversight.hotl_block_window`, counted on the project's working calendar). A project can also set per-gate overrides in `oversight.hotl_block_window_by_gate` for `G2`, `G3`, `G5` or `G6`, where `value: 0` disables waiting for that gate immediately (task V21).
 - **To block a passed gate**, write within the window `/request-changes G2 <reason>` or `/reject G2 <reason>`, even though the intent already waits at a later gate. You need the gate's role.
   - A request for changes takes the intent **back** to that gate. Approvals given at the later gates no longer count; they must be given again when the intent gets there.
   - A rejection closes the intent.
@@ -242,7 +242,7 @@ The `adlc` command does through the API what the comment commands do on GitHub, 
 | `adlc run list <INT-…>` / `adlc run kill <run ID\|INT-…>` | Lists the intent's agent runs / stops a run with the kill switch: Chapter 18 §18.8d |
 | `adlc spec link <INT-…> --path <path/to/spec.md> [--commit <SHA>] [--tool spec-kit\|bmad\|manual]` | Links the intent's spec (below) |
 | `adlc spec list <INT-…>` | Lists the linked spec versions: path, commit and SHA-256 |
-| `adlc plan submit <INT-…> [--commit <SHA>]` | Submits the intent's plan file (below) |
+| `adlc plan submit <INT-…> [--commit <SHA> \| --file <path>]` | Submits the intent's plan file from the default branch, or uploads a local file for allowed risk tiers (below) |
 | `adlc plan list <INT-…>` / `adlc plan show <INT-…>` | Lists the submitted plan versions / shows the latest one with its path patterns, tools and change flags |
 | `adlc plan draft <INT-…> --from <file> --tool spec-kit\|bmad [--output <file>] [--force]` | Writes a plan file draft on your machine from a Spec Kit `tasks.md` or a BMAD story file (below). Sends nothing |
 | `adlc ai-record show --project <slug>` | Shows the project AI record |
@@ -307,9 +307,11 @@ The `adlc` command does through the API what the comment commands do on GitHub, 
   If the tool's structure is not found, the platform tries the other structures. Template text that was never filled in (`[initial state]`, `{{precondition}}`) and text that is not a list item do not count.
 - A spec linked before this rule existed has no count: link it again (`adlc spec link` with the same path) and the platform counts it.
 
-<a id="plan-file"></a>**Submitting a plan (G3 input).** G3 checks the intent's task plan (template T13). Submit it with `adlc plan submit` (task B09, `design/ADR-M40-plan-submission.md`):
+<a id="plan-file"></a>**Submitting a plan (G3 input).** G3 checks the intent's task plan (template T13). Submit it with `adlc plan submit` (task B09, `design/ADR-M40-plan-submission.md`; uploaded plans: task U10, `design/ADR-M113-uploaded-plan.md`):
 
-- Where: the file `.sdlc/plans/<intent code>.yaml`, for example `.sdlc/plans/INT-2026-0007.yaml`, **merged into the default branch** first. The platform reads it from GitHub and keeps its SHA-256, path patterns, tools and change flags; summaries and other text stay in the repository.
+- Where (two sources):
+  - **Repository plan (`plan_source: repo`, default):** the file `.sdlc/plans/<intent code>.yaml`, for example `.sdlc/plans/INT-2026-0007.yaml`, **merged into the default branch** first. The platform reads it from GitHub and keeps its SHA-256, path patterns, tools and change flags; summaries and other text stay in the repository. Always required for `high` and `critical` risk intents.
+  - **Uploaded plan (`plan_source: uploaded`, task U10):** for `low` risk intents (or `medium` when enabled in project setting `oversight.uploaded_plan_risks`, which never allows `high` or `critical`), you can upload a local YAML file directly with `adlc plan submit <INT-…> --file <path>` without merging a plan PR to the default branch first. The file follows the exact same schema, size limit (64 KiB), path rules, change flags and separation-of-duties rules; the raw bytes are stored in SeaweedFS (`EvidenceStore`, never in PostgreSQL or logs) and verified by SHA-256 before the runner injects the tasks.
 - Who: Person A by default (project setting `access.plan_submit_roles`; the viewer role never may). **Whoever submits a plan never approves it at G3**: Person B does.
 - When: while the intent is a draft or waits at G1, G2, G3 or G4.
 - What the file holds (schema version 1):
@@ -345,7 +347,7 @@ The `adlc` command does through the API what the comment commands do on GitHub, 
 - **What you decide.** Each task's `allowed_paths` and `tools`, and the plan's `change_flags`, are written as `null` under a comment `PERSON MUST FILL` or `PERSON MUST DECIDE`. The platform refuses the file (`schema_invalid`) until you fill them. Write `change_flags: []` when no flag applies. Paths that a Spec Kit task names are listed in comments as suggestions only: check them before you copy them.
 - A task list that still holds template text (`[Entity1]`, `Task 1 (AC: #)`) is refused: fill it first.
 - Where: `.sdlc/plans/<INT-…>.yaml` at the root of your repository (the nearest folder with `.git`, also when you run the command in a sub-folder), or the file you name with `--output`. An existing file is replaced only with `--force`.
-- Then: check every task, fill the marked fields, commit the file to the default branch and run `adlc plan submit <INT-…>`. You are the producer of the plan, as if you had written it by hand.
+- Then: check every task, fill the marked fields, and submit the plan — either by committing the file to the default branch and running `adlc plan submit <INT-…>`, or (for `low` risk, or `medium` when allowed by `oversight.uploaded_plan_risks`) uploading it directly with `adlc plan submit <INT-…> --file <path>`. You are the producer of the plan, as if you had written it by hand.
 
 
 <a id="cost-report"></a>**Reading the cost report.** `adlc cost report` shows what the model calls cost (task E04, `design/ADR-M45-cost-report.md`, D-02 FR-53):
@@ -719,6 +721,7 @@ Never publish the API's port 8090 to other machines. People on other machines us
 | 0.52 | 2026-11-12 | Claude (task O06, PR 2a) | §19.8d: a project can be one folder of a monorepo (`--folder`, `folder:` in the project file, `repo_path_overlap`; ADR-M106 §2.4) |
 | 0.53 | 2026-11-12 | Claude (task U09) | §19.8d, §19.8e: the dashboard's **Admin** screen: projects, roles, configuration with its line difference, people and GitHub accounts, passkeys, tenant admins, the agent register, the AI record and evidence holds, each change with a passkey (ADR-M73 1.9) |
 | 0.57 | 2026-11-15 | Claude Code (task O08, PR 3) | §19.8b: with GitHub webhooks on, a comment is read in about a second (ADR-M112) |
+| 0.58 | 2026-12-12 | Antigravity | §19.8b: aligned `GATE_REASON_CODES` list and documented per-gate HOTL block window overrides (`oversight.hotl_block_window_by_gate`, V21); §19.8c: documented uploaded plans (`adlc plan submit --file`, `oversight.uploaded_plan_risks`, U10, ADR-M113) |
 | 0.56 | 2026-11-14 | Claude Code (task X08b, PR 3) | §19.8e: the dashboard's read-only **Lessons** screen (ADR-M109 0.5) |
 | 0.55 | 2026-11-14 | Claude Code (task X08b, PR 1 and PR 2) | §19.8b: `/lesson`; §19.8c: `adlc lesson add\|apply\|drop\|issue`, `adlc lessons list`, `adlc metrics lessons`, `--from-lesson`, `--has-lessons` (ADR-M109 0.4) |
 | 0.54 | 2026-11-12 | Claude Code (task V14) | §19.8c: `adlc intent estimate` and the column "Lead / estimate" of the agent report (ADR-M79 §2.6) |

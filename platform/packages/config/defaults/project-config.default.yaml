@@ -1,5 +1,5 @@
 # Default project configuration (design/D-08 A05, ADR-M18).
-# Source of truth: handbook codes table, handbook/00-introduction/05-codes.md (v1.3).
+# Source of truth: handbook codes table, handbook/00-introduction/05-codes.md (v1.4).
 # A project's own YAML is a partial override: mappings merge into this file, lists and values replace.
 # The platform refuses overrides that loosen mandatory rules (see platform/packages/config/README.md).
 # A codes-table change must be made together with the matching change here, in the same PR

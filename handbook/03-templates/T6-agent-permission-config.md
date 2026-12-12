@@ -36,28 +36,29 @@
 
 ## Part B — Register entry (one row in `docs/agents/register.md`)
 
-| Agent ID | Version | Status | Owner | Model + version | Instructions file + version | Tools | Context sources | Max autonomy | Environments | Last recertified |
-|---|---|---|---|---|---|---|---|---|---|---|
-| | | proposed / active / suspended / retired | | | | | | | | |
+| Agent ID | Adapter | Version | Status | Owner | Model + version | Instructions file + version | Tools | Context sources | Max autonomy | Environments | Last recertified |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| | openhands / opencode | | proposed / active / suspended / quarantined / retired | | | | | | | | |
 
 ## Part C — Permission configuration
 
 ```yaml
 agent: <agent-id>
+adapter: openhands                     # openhands | opencode
 version: <x.y>
-model: <provider/model@version>      # pinned
-instructions: AGENTS.md@<version>    # integrity-checked before runs
+model: <provider/model@version>        # pinned
+instructions: AGENTS.md@<version>      # integrity-checked before runs
 autonomy_max: L2
 oversight_default: HOTL
 tools:
-  allow: [read_repo, edit_files, run_tests, create_branch, open_pull_request]
+  allow: [file_editor, task_tracker, terminal]   # plus approved register tools: tool:<key>
   deny: [merge, deploy_production, change_permissions, edit_audit_log, disable_checks]
 environments: [sandbox]
-network_egress: [git-host, model-gateway]
-data_classes_allowed: [public, internal]   # add client_confidential only with client consent
-secrets: references only                 # never values
+network_egress: [model-gateway, package-proxy]   # never git-host or OpenBao; the runner handles Git outside the sandbox
+data_classes_allowed: [public, internal]         # add client_confidential only with client consent
+secrets: references only                         # never values; sandbox never accesses OpenBao
 limits:
-  budget_usd_per_run: 5
+  budget_usd_per_run: 2                          # default in project config (budget.default_run_usd)
   max_iterations: 30
   max_minutes: 60
   loop_detection: 3 identical tool calls
@@ -83,3 +84,4 @@ kill_switch_owner: <name>
 |---|---|---|---|
 | 0.0 | 2026-09-24 | — | Skeleton |
 | 0.1 | 2026-09-24 | Claude (draft) | First content |
+| 0.2 | 2026-12-12 | Antigravity | Aligned with platform code: added `adapter` (`openhands` / `opencode`) and `quarantined` status; fixed `tools.allow` (`file_editor`, `task_tracker`, `terminal`, `tool:<key>`); fixed `network_egress` (`model-gateway`, `package-proxy` — never `git-host`); aligned default `budget_usd_per_run` to `2` |
