@@ -46,7 +46,7 @@ Codes, IDs, hashes, counts and dates only:
   - The cache: the converted text, by the file's hash, its format and the reader version, in the project's schema (`converted_texts`, QUESTIONS #771). A cache hit does not call the reader. The limits are checked again on cached text.
   - Limits (`knowledge.converted.*`): bytes per file, characters per document and in total, sheets and rows per workbook, time per file; `max_files` counts Markdown and converted files together.
   - Errors, each with no index written (QUESTIONS #769) and the run cancelled (`tool_unavailable`): `reader_unavailable` (no reader set up, or the reader does not answer or answers with another version), `document_unreadable` (an encrypted, damaged or wrong-type file), `document_too_large` (over a converted limit), and `file_unreadable` (the Git host cannot read the bytes).
-  - A change of `formats` alone, on the same commit and reader, reuses the ready index (QUESTIONS #774, open).
+  - A change of `formats` alone, on the same commit and reader, reuses the ready index until the next commit (QUESTIONS #774, decided: the key stays as it is).
 
 ### 2.4. Retention (FR-44, ADR-M51)
 
@@ -100,4 +100,4 @@ A pass of the retention loop, after the evidence and the Langfuse passes, per pr
 | 0.1 | 2026-10-23 | Claude (task X04 PR 3a) | First version: the store, the platform's record, the indexer, retention, `knowledge_read`, the gateway facts of PR 2 (QUESTIONS #533–#539) |
 | 1.0 | 2026-10-23 | Harry | Accepted, with D-05 1.58 |
 | 1.1 | 2026-10-24 | Claude (task X04 PR 3b) | §2.7: the tool, its per-run login (one OpenBao role per run), its model key, the handoff, the service network and `knowledge_read`, as answered in QUESTIONS #540–#544 (the repository owner, 2026-10-24); with D-05 1.59 |
-| 1.2 | 2026-12-12 | Claude (task X05 PR 2b) | §2.1–§2.4: Office and PDF files converted by the document reader, the cache `converted_texts`, the reader version in the ready key, the content hash of the bytes, the new error codes and their limits (QUESTIONS #771–#773, Harry, 2026-12-12; #774 open); with D-05 1.78 |
+| 1.2 | 2026-12-12 | Claude (task X05 PR 2b) | §2.1–§2.4: Office and PDF files converted by the document reader, the cache `converted_texts`, the reader version in the ready key, the content hash of the bytes, the new error codes and their limits (QUESTIONS #771–#774, Harry, 2026-12-12); with D-05 1.78 |
