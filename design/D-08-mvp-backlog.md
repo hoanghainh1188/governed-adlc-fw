@@ -1936,7 +1936,7 @@ flowchart LR
 - [ ] AC1: Read requirement documents that live outside the repository (Office and PDF files; Confluence, Google Drive or Backlog wiki), with WeKnora's document reader or another, by the limits of ADR-M59 §5
 - [ ] AC2: Same rules as X04: per project and tenant, data classes, retention and purge, `knowledge_read`
 
-> Note: QUESTIONS #361: when a real project has such documents (Japanese projects: 要件定義書, 設計書). Re-run the K01 spike on them first. QUESTIONS #761 (Harry, 2026-12-12): the spike runs now on fictional documents (PR 1, ADR-M114: WeKnora's parsers in our own trimmed image proposed) and again on a real project's anonymised documents before X05 is closed. Open: sources and their order (#762), the reader (#763), where conversion and embedding run (#764), wiki credentials (#765)
+> Note: QUESTIONS #361: when a real project has such documents (Japanese projects: 要件定義書, 設計書). Re-run the K01 spike on them first. QUESTIONS #761 (Harry, 2026-12-12): the spike runs now on fictional documents (PR 1, ADR-M114 accepted: WeKnora's parsers in our own trimmed image) and again on a real project's anonymised documents before X05 is closed. QUESTIONS #762–#765 (Harry, 2026-12-12): PR 2 Office and PDF files in the repository at `base_sha`, PR 3 uploaded files, one wiki connector only for a real project; conversion and embedding in the run preparation with limits and a cache of converted text; wiki tokens per project in OpenBao, used only by the worker
 
 #### X06. A code index for agents (Tree-sitter or SCIP and pgvector)
 
@@ -2218,7 +2218,7 @@ If a doc is missing or contradictory: add the question to design/QUESTIONS.md an
 | 1.72 | 2026-11-12 | Claude Code (task V14), approved by Harry | V14 done: the human-effort baseline of the agent report in one PR (QUESTIONS #691–#693) |
 | 1.73 | 2026-11-15 | Claude, for Harry's approval | New tasks H08 (break-glass, design first), O08 (webhooks with polling as reconciliation) and H09 (row-level security) in Later, from GitHub issues #519–#521; taken out of "Also later" (QUESTIONS #731–#733) |
 | 1.74 | 2026-11-21 | Claude Code (task A10, PR 3a), approved by Harry | A10 note: PR 3 split into PR 3a (the preparation: `pnpm measure`, `openbao:bootstrap rekey`, the checklist T11 §3.3) and PR 3b (the results of the first deployment on the server) (QUESTIONS #756–#760) |
-| 1.75 | 2026-12-12 | Claude Code (task X05, PR 1), approved by Harry | X05 note: the reader spike runs on fictional documents now (QUESTIONS #761), result ADR-M114; open questions #762–#765 |
+| 1.75 | 2026-12-12 | Claude Code (task X05, PR 1), approved by Harry | X05 note: the reader spike runs on fictional documents now (QUESTIONS #761), result ADR-M114 (accepted); sources, timing and credentials decided (QUESTIONS #762–#765) |
 | 1.48 | 2026-10-13 | Claude (task L02, PR 4), approved by Harry | L02 note: the first result table is in D-07 §9; the evaluation was stopped at 53 of 80 runs (QUESTIONS #447) |
 | 1.28 | 2026-10-09 | Claude (task A10), approved by Harry | A10 note: ClickHouse access management done (`sdlc_admin`, ADR-M63 §6, QUESTIONS #330) |
 | 1.27 | 2026-10-09 | Claude (task A10, PR 1), approved by Harry | A10 note: three PRs (TLS everywhere, backups and the drill, the server with the operator; ADR-M63, QUESTIONS #325–#327); code area `openbao/tls.sh` |

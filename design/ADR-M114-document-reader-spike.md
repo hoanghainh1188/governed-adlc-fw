@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| Status | **Proposed** (Claude, task X05 PR 1, 2026-12-12; for Harry's decision: QUESTIONS #762–#765) |
+| Status | **Accepted** (Harry, 2026-12-12, review of PR 1: the proposals of §2 and §4 as written; QUESTIONS #762–#765) |
 | Date | 2026-12-12 |
 | Decided by | Harry (QUESTIONS #761, 2026-12-12: run the spike now on fictional documents; do not wait for a real project) |
 | Related | D-08 tasks X05, X04, K01; D-02 FR-33, FR-44, NFR-04; D-07 §4; ADR-M59 §5 (the limits for this spike); ADR-M69 (tool register); ADR-M89 (the index of a project's documents); ADR-M113 (uploaded plans); design/QUESTIONS.md #761–#765 |
@@ -16,14 +16,14 @@ K01 (ADR-M59) tested WeKnora on Markdown only. Its §5 says: before X05, run the
 
 The question of this spike is narrow: **which document reader turns Office and PDF files into Markdown text for the existing X04 index**, and what that costs. X04 already decided the rest: the store (`knowledge-db`), the chunker, the bge-m3 embeddings through LiteLLM, the tool `search_project_docs`, `knowledge_read` and retention (ADR-M89). WeKnora's own search was already found no better than X04's plain search (ADR-M59 §3.1), so only its document reader is compared here.
 
-## 2. Decision (proposed)
+## 2. Decision
 
 1. **The reader: WeKnora's document parsers (v0.9.1) in our own trimmed image** on a current Debian base (`docreader-trixie` in the spike). It found every fact, kept every table row, filled merged table cells, used about 175 MiB of memory, read a 60-page PDF in under half a second, and its image had **no CRITICAL vulnerability** with a current base and Pillow, so it passes the CI's Trivy rule. Licence: MIT (WeKnora) over Apache-2.0, MIT and BSD libraries; no AGPL library once EbookLib is left out (QUESTIONS #763).
 2. **How it runs** (for X05 PR 2; ADR-M59 §5 adapted): a service `docreader` in the Compose profile `knowledge`; only the worker calls it; never on a run network, a tool's service network or the sandbox's; no egress, no host port; non-root, read-only root file system, memory and CPU limits, a time limit and a size limit per file (documents are untrusted input: an Office file is a ZIP archive). The image is built by the repository from a pinned WeKnora commit, with only the four parsers (Word, Excel, PowerPoint, PDF), and goes through the image rules of R089. It returns Markdown text only; images, OCR and model calls stay off.
 3. **Where the text goes**: into the X04 chunker and index unchanged (ADR-M89 §2.1–§2.4). A converted document is one more document of the index version, with a document ID and a content hash; `knowledge_read`, the data class rules for the embedding model, retention and purge apply unchanged.
 4. **Measure again** on a real project's anonymised documents before X05 is closed, with the same scripts (`platform/spikes/docreader/`). Fictional documents written by a script are cleaner than real ones (§5).
 
-The sources (#762), when the conversion runs (#764) and the credentials of wiki connectors (#765) are open questions for Harry; §4 gives the proposals.
+Harry accepted the proposals of §4 for the sources (#762), when the conversion runs (#764) and the credentials of wiki connectors (#765).
 
 ## 3. Results
 
@@ -79,10 +79,10 @@ The sources (#762), when the conversion runs (#764) and the credentials of wiki 
 - docreader, MarkItDown and Docling ran with `--network none` and read every file: no reader needs the network. Docling needed its models in the image (`HF_HUB_OFFLINE=1`).
 - docreader and MarkItDown ran as a non-root user with a read-only root file system.
 
-## 4. Proposals for the open questions
+## 4. Sources, timing and credentials (accepted)
 
 - **#762 Sources, in this order:** (a) X05 PR 2: Office and PDF files **in the repository** at the run's `base_sha`, read through the Git host adapter like the Markdown files (the adapter needs a binary read; no new credential, no new egress, the same `base_sha` rule); (b) X05 PR 3: files **uploaded to the platform** per project, stored like uploaded plans (ADR-M113: SeaweedFS, hash-bound) and purged by the evidence rules; (c) one **wiki connector** (Confluence, Google Drive or Backlog) only when a real project needs it, because each needs the client's token and egress to the client's service.
-- **#763 Reader:** WeKnora's parsers in our own image (§2). MarkItDown is the fallback: same libraries, simpler, but merged cells and PDF table rows are lost. Docling only if a real project needs layout from scanned or complex PDFs and a larger server is accepted. Tika is not proposed (a JVM server for no gain in quality, and lost merged cells).
+- **#763 Reader:** WeKnora's parsers in our own image (§2). MarkItDown is the fallback: same libraries, simpler, but merged cells and PDF table rows are lost. Docling only if a real project needs layout from scanned or complex PDFs and a larger server is accepted. Not Tika (a JVM server for no gain in quality, and lost merged cells).
 - **#764 When the conversion runs:** reading is fast (§3.3), embedding is not. Proposal: keep the build in the run preparation as X04 does, add limits for converted documents (bytes per file, characters after conversion, sheets and rows per workbook) and a per-project cache of converted text keyed by the file's content hash, so a later run re-embeds nothing that did not change. A separate ingest job that indexes ahead of the runs is the alternative if real projects exceed the 5 minutes; it changes ADR-M89 §2.3.
 - **#765 Wiki credentials (only with source (c)):** a read-only token per project in OpenBao, entered by the owner in the macOS Terminal (R035); used only by the worker, which alone gets egress to that one host; never the sandbox or a tool. Decide when a real project chooses its wiki.
 
@@ -114,3 +114,4 @@ The sources (#762), when the conversion runs (#764) and the credentials of wiki 
 | Version | Date | Author | Notes |
 |---|---|---|---|
 | 0.1 | 2026-12-12 | Claude (task X05 PR 1) | First version: four readers on fictional Japanese and English Office and PDF documents; proposal: WeKnora's parsers in our own trimmed image; QUESTIONS #761 (decided), #762–#765 (open) |
+| 1.0 | 2026-12-12 | Harry | Accepted: §2 and §4 as proposed (QUESTIONS #762–#765) |
