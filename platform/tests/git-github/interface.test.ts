@@ -44,7 +44,7 @@ const contract = methods(
 );
 
 describe('GitHostAdapter matches D-03 section 7.1 (AC4)', () => {
-  it('the design doc lists the twenty-eight methods', () => {
+  it('the design doc lists the twenty-nine methods', () => {
     expect([...design.keys()]).toEqual([
       'createIssueComment',
       'getPullRequest',
@@ -57,6 +57,7 @@ describe('GitHostAdapter matches D-03 section 7.1 (AC4)', () => {
       'getCommitParents',
       'compareChangedFiles',
       'getFileAtCommit',
+      'getFileBytesAtCommit',
       'getBranchHead',
       'listPaths',
       'listFolder',

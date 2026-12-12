@@ -2,6 +2,7 @@
 // read calls of D-03 §7.1 used by later tasks: pull request, changed files (G5), CI status (G6),
 // approvals (G7). Against the in-process GitHub stub.
 import { MAX_COMMENT_CHARS } from '@sdlc/adapter-git-github';
+import { GitHostError } from '@sdlc/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { startHarness, type Harness } from './helpers';
@@ -113,6 +114,50 @@ describe('getFileAtCommit (AC3)', () => {
       code: 'invalid_input',
       params: { field: 'sha' },
     });
+  });
+});
+
+describe('getFileBytesAtCommit (X05 PR 2, ADR-M114 §4)', () => {
+  const PATH = '/repos/acme/shop/contents/docs/%E8%A6%81%E4%BB%B6%E5%AE%9A%E7%BE%A9%E6%9B%B8.docx';
+  const FILE = 'docs/要件定義書.docx';
+  const raw = (bytes: Buffer) => ({
+    raw: bytes,
+    headers: { 'content-type': 'application/vnd.github.raw+json' },
+  });
+
+  it('returns the stored bytes, also when they are not UTF-8 (a ZIP archive)', async () => {
+    const bytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xff, 0xfe, 0x00, 0x80]);
+    h.stub.on('GET', PATH, raw(bytes));
+    const content = await h.adapter().getFileBytesAtCommit(REPO, FILE, SHA_A);
+    expect(Buffer.from(content).equals(bytes)).toBe(true);
+    const [req] = h.stub.requestsTo('GET', PATH);
+    expect(req?.query.get('ref')).toBe(SHA_A);
+    expect(req?.headers.accept).toBe('application/vnd.github.raw+json');
+  });
+
+  it('has its own limit, above the text limit of getFileAtCommit', async () => {
+    h.stub.on('GET', PATH, raw(Buffer.alloc(2048, 0x61)));
+    const adapter = h.adapter({ maxFileBytes: 1024, maxBinaryFileBytes: 4096 });
+    await expect(adapter.getFileBytesAtCommit(REPO, FILE, SHA_A)).resolves.toHaveLength(2048);
+    await expect(
+      h.adapter({ maxBinaryFileBytes: 1024 }).getFileBytesAtCommit(REPO, FILE, SHA_A),
+    ).rejects.toMatchObject({ code: 'file_too_large', params: { max_bytes: 1024 } });
+  });
+
+  it('refuses a ref that is not a commit SHA, and an unsafe path, without calling GitHub', async () => {
+    await expect(h.adapter().getFileBytesAtCommit(REPO, FILE, 'main')).rejects.toMatchObject({
+      code: 'invalid_input',
+      params: { field: 'sha' },
+    });
+    await expect(h.adapter().getFileBytesAtCommit(REPO, '../x.pdf', SHA_A)).rejects.toMatchObject({
+      code: 'invalid_input',
+    });
+    expect(h.stub.requests).toHaveLength(0);
+  });
+
+  it('refuses a limit outside 1 byte to 100 MiB', () => {
+    expect(() => h.adapter({ maxBinaryFileBytes: 0 })).toThrow(GitHostError);
+    expect(() => h.adapter({ maxBinaryFileBytes: 101 * 1024 * 1024 })).toThrow(GitHostError);
   });
 });
 

@@ -51,10 +51,14 @@ CVE-2026-99083
 # v0.5.0. Remove when a new base image carries certifi 2026.10.19 or later. Approved by Harry
 # (Person B) in the pull request that adds it.
 GHSA-6q48-6c7w-9gw2
-# 2026-12-12 certifi 2026.6.17 in the Python of the same base: its CA bundle still holds eMudhra
-# intermediate CA certificates that were distrusted (fixed in 2026.10.18). Same reason as
-# GHSA-6q48-6c7w-9gw2: a sandbox reaches only LiteLLM and the package proxy on its internal run
-# network (ADR-M25), never a public TLS host, so a certificate from those CAs cannot reach it.
-# Found by the CI sandbox-image scan on PR #581. Remove when a new base image carries certifi
-# 2026.10.18 or later. Approved by Harry (Person B) in PR #581 (2026-12-12).
+# 2026-12-12 linux-libc-dev 6.12.121-1, same base: Debian lists no fix yet (status `affected`). Same
+# reason as CVE-2026-90037: kernel headers, the sandbox runs on the host's kernel. Found by the CI
+# run of PR #583 (X05 PR 2a). Remove when Debian ships the fix. Person B approves in the pull
+# request that adds it.
+CVE-2026-143060
+# 2026-12-12 certifi 2026.6.17 in the Python of the same base: eMudhra intermediate CAs distrusted
+# (fixed in 2026.10.18). Same reason as GHSA-6q48-6c7w-9gw2: a sandbox reaches only LiteLLM and
+# the package proxy on its internal run network (ADR-M25), never a public TLS host. Found by the CI
+# run of PR #583. Remove when a new base image carries certifi 2026.10.18 or later. Person B
+# approves in the pull request that adds it.
 CVE-2026-144304

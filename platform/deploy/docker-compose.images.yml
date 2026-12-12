@@ -23,3 +23,9 @@ services:
     image: ${SDLC_IMAGE_RUNNER:?run through scripts/up.sh (images.lock)}
     build: !reset null
     pull_policy: missing
+
+  # X05 PR 2 (ADR-M114): the document reader of the profile knowledge.
+  docreader:
+    image: ${SDLC_IMAGE_DOCREADER:?run through scripts/up.sh (images.lock)}
+    build: !reset null
+    pull_policy: missing

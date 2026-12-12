@@ -32,7 +32,7 @@ updates:
       - dependency-name: 'clickhouse/clickhouse-server'
         update-types: ['version-update:semver-minor']
       # Images the platform builds itself (sdlc-api, sdlc-worker, sdlc-runner,
-      # sdlc-otel-collector) exist on no registry: looking them up on Docker Hub fails
+      # sdlc-otel-collector, sdlc-docreader) exist on no registry: looking them up on Docker Hub fails
       # every run (private_source_authentication_failure).
       - dependency-name: 'sdlc-*'
     groups:

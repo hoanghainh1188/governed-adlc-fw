@@ -1,0 +1,259 @@
+{
+  "_note": "X05 spike (design/ADR-M114). Written by AI (Claude) from the fictional documents of corpus/content.py: the numbers may be biased. Questions paraphrase; no heading is copied. A retrieved chunk is a hit when it comes from one of `docs` and contains one of `evidence` (whitespace ignored). `lang` is the question's language; D08 is English, the other documents are Japanese. `rows`: two values that must stay on one line of a reader's output (one table row).",
+  "questions": [
+    {
+      "id": "Q01",
+      "lang": "ja",
+      "docs": ["D01", "D06"],
+      "evidence": ["部長承認も必要", "閾値を50万円"],
+      "q": "受注金額がいくら以上になると、部長の承認も要りますか。"
+    },
+    {
+      "id": "Q02",
+      "lang": "en",
+      "docs": ["D01", "D02", "D04"],
+      "evidence": ["ORD-E014"],
+      "q": "When the order list is exported to CSV, what happens with characters the legacy Japanese encoding cannot hold?"
+    },
+    {
+      "id": "Q03",
+      "lang": "ja",
+      "docs": ["D01", "D07"],
+      "evidence": ["平均12件", "月12件"],
+      "q": "今の表計算ソフトでの管理では、どんな問題がどのくらいの頻度で起きていますか。"
+    },
+    {
+      "id": "Q04",
+      "lang": "en",
+      "docs": ["D01"],
+      "evidence": ["請求書の発行"],
+      "q": "Is issuing invoices part of the first phase of the new system?"
+    },
+    {
+      "id": "Q05",
+      "lang": "ja",
+      "docs": ["D01", "D04"],
+      "evidence": ["「保留」状態", "on_holdになり"],
+      "q": "承認した後で在庫が足りなかった場合、その受注はどうなりますか。"
+    },
+    {
+      "id": "Q06",
+      "lang": "en",
+      "docs": ["D01"],
+      "evidence": ["取締役へ報告"],
+      "q": "Who must be informed after an order of three million yen or more has been approved?"
+    },
+    {
+      "id": "Q07",
+      "lang": "ja",
+      "docs": ["D01", "D02"],
+      "evidence": ["既定は25件", "pageSizeは1から100"],
+      "q": "受注の一覧は1ページに何件まで出せますか。既定の件数も教えてください。"
+    },
+    {
+      "id": "Q08",
+      "lang": "en",
+      "docs": ["D01"],
+      "evidence": ["先入先出"],
+      "q": "In which order is stock allocated when an order is approved?"
+    },
+    {
+      "id": "Q09",
+      "lang": "ja",
+      "docs": ["D01", "D03"],
+      "evidence": ["差異が10個を超える", "棚卸差異のとき必須"],
+      "q": "棚卸で理由コードを必ず入れなければならないのはどんな場合ですか。"
+    },
+    {
+      "id": "Q10",
+      "lang": "en",
+      "docs": ["D02"],
+      "evidence": ["STK-E021"],
+      "q": "Which error does the API return when concurrent stock updates keep conflicting?"
+    },
+    {
+      "id": "Q11",
+      "lang": "ja",
+      "docs": ["D02"],
+      "evidence": ["最大3回"],
+      "q": "在庫の更新がぶつかったとき、システムは何回まで自動でやり直しますか。"
+    },
+    {
+      "id": "Q12",
+      "lang": "en",
+      "docs": ["D02"],
+      "evidence": ["SCR-21"],
+      "q": "Which screen ID do warehouse staff use to enter the results of a stock count?"
+    },
+    {
+      "id": "Q13",
+      "lang": "ja",
+      "docs": ["D02"],
+      "evidence": ["/api/v1/orders/{id}/cancel"],
+      "q": "出荷前の受注を取り消すときに呼ぶ API のパスは何ですか。"
+    },
+    {
+      "id": "Q14",
+      "lang": "en",
+      "docs": ["D02", "D04"],
+      "evidence": ["ORD-E013"],
+      "q": "What error code tells the user that an order already shipped cannot be withdrawn?"
+    },
+    {
+      "id": "Q15",
+      "lang": "ja",
+      "docs": ["D03"],
+      "evidence": ["received,approved,on_hold,shipped,cancelled"],
+      "q": "受注テーブルの状態の列には、どの値が入りますか。"
+    },
+    {
+      "id": "Q16",
+      "lang": "en",
+      "docs": ["D03"],
+      "evidence": ["char(7)"],
+      "q": "What is the database type of the product code column in the order line table?"
+    },
+    {
+      "id": "Q17",
+      "lang": "ja",
+      "docs": ["D03", "D06"],
+      "evidence": ["TKY,OSK,FKO", "東京TKYと大阪OSK"],
+      "q": "倉庫を表すコードにはどんな値がありますか。"
+    },
+    {
+      "id": "Q18",
+      "lang": "en",
+      "docs": ["D03"],
+      "evidence": ["1以上9999以下"],
+      "q": "Which quantities are allowed on a single order line?"
+    },
+    {
+      "id": "Q19",
+      "lang": "ja",
+      "docs": ["D03"],
+      "evidence": ["order_cancel"],
+      "q": "在庫の移動の記録で、受注の取消を表す種別の値は何ですか。"
+    },
+    {
+      "id": "Q20",
+      "lang": "en",
+      "docs": ["D04"],
+      "evidence": ["IT-004"],
+      "q": "Which integration test checks that a section manager alone cannot approve an order of 520,000 yen?"
+    },
+    {
+      "id": "Q21",
+      "lang": "ja",
+      "docs": ["D04"],
+      "evidence": ["C000123"],
+      "q": "受注登録の正常なケースのテストでは、どの顧客コードを使いますか。"
+    },
+    {
+      "id": "Q22",
+      "lang": "en",
+      "docs": ["D05"],
+      "evidence": ["99.5%"],
+      "q": "What monthly availability must the system reach during business hours?"
+    },
+    {
+      "id": "Q23",
+      "lang": "ja",
+      "docs": ["D05"],
+      "evidence": ["目標復旧時間（RTO）は4時間"],
+      "q": "障害が起きたとき、どのくらいの時間でシステムを戻す目標ですか。"
+    },
+    {
+      "id": "Q24",
+      "lang": "en",
+      "docs": ["D05"],
+      "evidence": ["35日間保管", "バックアップ保管期間"],
+      "q": "How long are the database backups kept?"
+    },
+    {
+      "id": "Q25",
+      "lang": "ja",
+      "docs": ["D05"],
+      "evidence": ["5年間保管"],
+      "q": "操作の記録は何年残しておく必要がありますか。"
+    },
+    {
+      "id": "Q26",
+      "lang": "en",
+      "docs": ["D06"],
+      "evidence": ["福岡倉庫FKOの稼働は第2期"],
+      "q": "Which warehouse goes live only in the second phase?"
+    },
+    {
+      "id": "Q27",
+      "lang": "ja",
+      "docs": ["D06"],
+      "evidence": ["12月1日までに"],
+      "q": "棚卸の差異の理由コードの一覧は、誰がいつまでに用意しますか。"
+    },
+    {
+      "id": "Q28",
+      "lang": "en",
+      "docs": ["D06"],
+      "evidence": ["次回までに営業部が案を出す"],
+      "q": "Who must propose the approver for return slips, and by when?"
+    },
+    {
+      "id": "Q29",
+      "lang": "ja",
+      "docs": ["D07"],
+      "evidence": ["2027年5月6日"],
+      "q": "新しいシステムの本番稼働はいつの予定ですか。"
+    },
+    {
+      "id": "Q30",
+      "lang": "en",
+      "docs": ["D07"],
+      "evidence": ["約1,800件"],
+      "q": "How many duplicate product codes are expected when the old data is migrated?"
+    },
+    {
+      "id": "Q31",
+      "lang": "ja",
+      "docs": ["D08"],
+      "evidence": ["at most 12 times"],
+      "q": "倉庫ゲートウェイから返事がないとき、何回まで送り直しますか。"
+    },
+    {
+      "id": "Q32",
+      "lang": "en",
+      "docs": ["D08"],
+      "evidence": ["every 90 days"],
+      "q": "How often must the certificates for the warehouse link be replaced?"
+    },
+    {
+      "id": "Q33",
+      "lang": "ja",
+      "docs": ["D08"],
+      "evidence": ["WGW-R01 to WGW-R08"],
+      "q": "出荷が拒否されたときの理由コードはどの範囲ですか。"
+    },
+    {
+      "id": "Q34",
+      "lang": "en",
+      "docs": ["D08"],
+      "evidence": ["IF-E404"],
+      "q": "What is logged when a shipment result arrives for an order the system does not know?"
+    }
+  ],
+  "rows": [
+    { "doc": "D01", "cells": ["FR-102", "部長承認"] },
+    { "doc": "D01", "cells": ["FR-107", "ORD-E014"] },
+    { "doc": "D01", "cells": ["300万円以上", "課長と部長"] },
+    { "doc": "D02", "cells": ["ORD-E013", "409"] },
+    { "doc": "D02", "cells": ["SCR-21", "棚卸入力"] },
+    { "doc": "D02", "cells": ["/api/v1/stocktakes", "棚卸結果"] },
+    { "doc": "D03", "cells": ["product_code", "char(7)"] },
+    { "doc": "D03", "cells": ["status", "received"] },
+    { "doc": "D03", "cells": ["quantity", "1以上9999以下"] },
+    { "doc": "D04", "cells": ["IT-007", "STK-E022"] },
+    { "doc": "D04", "cells": ["IT-003", "480,000円"] },
+    { "doc": "D05", "cells": ["月間稼働率", "99.5%以上"] },
+    { "doc": "D05", "cells": ["バックアップ保管期間", "35日"] },
+    { "doc": "D06", "cells": ["日時", "2026-11-18"] }
+  ]
+}

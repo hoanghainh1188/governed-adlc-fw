@@ -32,6 +32,9 @@ importers:
       '@sdlc/adapter-code-treesitter':
         specifier: workspace:*
         version: link:platform/packages/adapters/code-treesitter
+      '@sdlc/adapter-docreader':
+        specifier: workspace:*
+        version: link:platform/packages/adapters/docreader
       '@sdlc/adapter-evidence-s3':
         specifier: workspace:*
         version: link:platform/packages/adapters/evidence-s3
@@ -426,6 +429,12 @@ importers:
       '@vscode/tree-sitter-wasm':
         specifier: 0.3.1
         version: 0.3.1
+
+  platform/packages/adapters/docreader:
+    dependencies:
+      '@sdlc/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
 
   platform/packages/adapters/evidence-s3:
     dependencies:

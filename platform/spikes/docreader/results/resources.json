@@ -1,0 +1,302 @@
+{
+  "docling": {
+    "peak_memory_mib": 2524,
+    "files": {
+      "D01.docx": {
+        "bytes": 39662,
+        "seconds": 0.103,
+        "chars": 1893
+      },
+      "D02.docx": {
+        "bytes": 37980,
+        "seconds": 0.078,
+        "chars": 1826
+      },
+      "D03.xlsx": {
+        "bytes": 7763,
+        "seconds": 0.01,
+        "chars": 2938
+      },
+      "D04.xlsx": {
+        "bytes": 5715,
+        "seconds": 0.003,
+        "chars": 1214
+      },
+      "D05.pdf": {
+        "bytes": 47110,
+        "seconds": 6.178,
+        "chars": 664
+      },
+      "D06.pdf": {
+        "bytes": 43761,
+        "seconds": 1.006,
+        "chars": 493
+      },
+      "D07.pptx": {
+        "bytes": 32358,
+        "seconds": 0.017,
+        "chars": 274
+      },
+      "D08.docx": {
+        "bytes": 37270,
+        "seconds": 0.009,
+        "chars": 937
+      },
+      "D90.docx": {
+        "bytes": 48883,
+        "seconds": 0.534,
+        "chars": 134974
+      },
+      "D91.pdf": {
+        "bytes": 186017,
+        "seconds": 41.562,
+        "chars": 56449
+      },
+      "D92.xlsx": {
+        "bytes": 611636,
+        "seconds": 2.427,
+        "chars": 1720148
+      }
+    }
+  },
+  "docreader": {
+    "peak_memory_mib": 172,
+    "files": {
+      "D01.docx": {
+        "bytes": 39662,
+        "seconds": 0.147,
+        "chars": 1250
+      },
+      "D02.docx": {
+        "bytes": 37980,
+        "seconds": 0.131,
+        "chars": 1134
+      },
+      "D03.xlsx": {
+        "bytes": 7763,
+        "seconds": 0.013,
+        "chars": 1857
+      },
+      "D04.xlsx": {
+        "bytes": 5715,
+        "seconds": 0.006,
+        "chars": 670
+      },
+      "D05.pdf": {
+        "bytes": 47110,
+        "seconds": 0.041,
+        "chars": 441
+      },
+      "D06.pdf": {
+        "bytes": 43761,
+        "seconds": 0.007,
+        "chars": 332
+      },
+      "D07.pptx": {
+        "bytes": 32358,
+        "seconds": 0.035,
+        "chars": 373
+      },
+      "D08.docx": {
+        "bytes": 37270,
+        "seconds": 0.109,
+        "chars": 898
+      },
+      "D90.docx": {
+        "bytes": 48883,
+        "seconds": 0.831,
+        "chars": 95494
+      },
+      "D91.pdf": {
+        "bytes": 186017,
+        "seconds": 0.469,
+        "chars": 40549
+      },
+      "D92.xlsx": {
+        "bytes": 611636,
+        "seconds": 1.657,
+        "chars": 968359
+      }
+    }
+  },
+  "docreader-trixie": {
+    "peak_memory_mib": 176,
+    "files": {
+      "D01.docx": {
+        "bytes": 39662,
+        "seconds": 0.122,
+        "chars": 1250
+      },
+      "D02.docx": {
+        "bytes": 37980,
+        "seconds": 0.116,
+        "chars": 1134
+      },
+      "D03.xlsx": {
+        "bytes": 7763,
+        "seconds": 0.012,
+        "chars": 1857
+      },
+      "D04.xlsx": {
+        "bytes": 5715,
+        "seconds": 0.006,
+        "chars": 670
+      },
+      "D05.pdf": {
+        "bytes": 47110,
+        "seconds": 0.039,
+        "chars": 441
+      },
+      "D06.pdf": {
+        "bytes": 43761,
+        "seconds": 0.005,
+        "chars": 332
+      },
+      "D07.pptx": {
+        "bytes": 32358,
+        "seconds": 0.031,
+        "chars": 373
+      },
+      "D08.docx": {
+        "bytes": 37270,
+        "seconds": 0.108,
+        "chars": 898
+      },
+      "D90.docx": {
+        "bytes": 48883,
+        "seconds": 0.78,
+        "chars": 95494
+      },
+      "D91.pdf": {
+        "bytes": 186017,
+        "seconds": 0.451,
+        "chars": 40549
+      },
+      "D92.xlsx": {
+        "bytes": 611636,
+        "seconds": 1.556,
+        "chars": 968359
+      }
+    }
+  },
+  "markitdown": {
+    "peak_memory_mib": 322,
+    "files": {
+      "D01.docx": {
+        "bytes": 39662,
+        "seconds": 0.132,
+        "chars": 1266
+      },
+      "D02.docx": {
+        "bytes": 37980,
+        "seconds": 0.141,
+        "chars": 1175
+      },
+      "D03.xlsx": {
+        "bytes": 7763,
+        "seconds": 0.026,
+        "chars": 1983
+      },
+      "D04.xlsx": {
+        "bytes": 5715,
+        "seconds": 0.021,
+        "chars": 721
+      },
+      "D05.pdf": {
+        "bytes": 47110,
+        "seconds": 0.026,
+        "chars": 571
+      },
+      "D06.pdf": {
+        "bytes": 43761,
+        "seconds": 0.033,
+        "chars": 351
+      },
+      "D07.pptx": {
+        "bytes": 32358,
+        "seconds": 0.023,
+        "chars": 373
+      },
+      "D08.docx": {
+        "bytes": 37270,
+        "seconds": 0.129,
+        "chars": 906
+      },
+      "D90.docx": {
+        "bytes": 48883,
+        "seconds": 0.825,
+        "chars": 96994
+      },
+      "D91.pdf": {
+        "bytes": 186017,
+        "seconds": 1.293,
+        "chars": 44210
+      },
+      "D92.xlsx": {
+        "bytes": 611636,
+        "seconds": 3.999,
+        "chars": 1003400
+      }
+    }
+  },
+  "tika": {
+    "peak_memory_mib": 1050,
+    "files": {
+      "D01.docx": {
+        "bytes": 39662,
+        "seconds": 0.138,
+        "chars": 1146
+      },
+      "D02.docx": {
+        "bytes": 37980,
+        "seconds": 0.022,
+        "chars": 973
+      },
+      "D03.xlsx": {
+        "bytes": 7763,
+        "seconds": 0.023,
+        "chars": 1084
+      },
+      "D04.xlsx": {
+        "bytes": 5715,
+        "seconds": 0.012,
+        "chars": 520
+      },
+      "D05.pdf": {
+        "bytes": 47110,
+        "seconds": 0.127,
+        "chars": 497
+      },
+      "D06.pdf": {
+        "bytes": 43761,
+        "seconds": 0.012,
+        "chars": 383
+      },
+      "D07.pptx": {
+        "bytes": 32358,
+        "seconds": 0.023,
+        "chars": 251
+      },
+      "D08.docx": {
+        "bytes": 37270,
+        "seconds": 0.015,
+        "chars": 881
+      },
+      "D90.docx": {
+        "bytes": 48883,
+        "seconds": 0.047,
+        "chars": 88295
+      },
+      "D91.pdf": {
+        "bytes": 186017,
+        "seconds": 0.1,
+        "chars": 45607
+      },
+      "D92.xlsx": {
+        "bytes": 611636,
+        "seconds": 0.342,
+        "chars": 703377
+      }
+    }
+  }
+}

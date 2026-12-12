@@ -1,0 +1,15 @@
+{
+  "name": "@sdlc/adapter-docreader",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Document reader adapter: the docreader service (Office and PDF to Markdown). See design/ADR-M114.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@sdlc/contracts": "workspace:*"
+  }
+}
