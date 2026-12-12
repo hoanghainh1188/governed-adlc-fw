@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- **CI scan red since 2026-12-01: `cross-spawn` 7.0.6 → 7.1.2** (CVE-2026-137199, CRITICAL, command injection on Windows when spawning batch files). Only a development dependency of ESLint; the lock file changes, `package.json` does not. No platform image or the CLI package bundles it.
+
+### Upgrade notes
+- None: this change only touches a development dependency.
+
 ## [0.18.0] - 2026-11-22
 
 **Low-risk governance simplification, Lite Mode, uploaded plans, 5-minute local demo, and one-command dev models bootstrap**
