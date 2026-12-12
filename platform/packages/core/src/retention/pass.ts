@@ -39,7 +39,9 @@ import {
   LOCK_EXTENSION_MARGIN_DAYS,
   lockTarget,
   purgeDecision,
+  purgedRowFields,
   retentionCutoff,
+  urisBelong,
   type PurgeCause,
 } from './rules.js';
 
@@ -126,7 +128,6 @@ export interface RetentionPassResult extends RetentionCounts {
 }
 
 /** The evidence prefixes the files of a tenant live under. */
-const PREFIXES = ['proposals', 'diffs', 'packs'] as const;
 const ORPHAN_PAGE = 200;
 /** Pack versions the orphan sweep deletes per pass, at most. */
 export const ORPHAN_MAX_PER_PASS = 20;
@@ -320,13 +321,6 @@ async function projectPass(
   return { candidates, archiveDue, retentionDue };
 }
 
-/** Every URI must be in the bucket, under one of the evidence prefixes, in this tenant's folder. */
-function urisBelong(row: RetentionRow, bucket: string, tenantId: string): boolean {
-  return row.uris.every((uri) =>
-    PREFIXES.some((prefix) => uri.startsWith(`s3://${bucket}/${prefix}/${tenantId}/`)),
-  );
-}
-
 async function purgeOne(
   deps: RetentionPassDeps,
   scope: TenantScope,
@@ -392,13 +386,7 @@ async function purgeOne(
         actorId: null,
         entityId: intent.id,
         payload: {
-          ...(fresh.kind === 'item'
-            ? { item_id: fresh.id }
-            : {
-                pack_id: fresh.id,
-                pack_version: fresh.packVersion!,
-                markdown_sha256: fresh.markdownSha256!,
-              }),
+          ...purgedRowFields(fresh),
           kind: fresh.evidenceKind,
           sha256: fresh.sha256,
           versions,

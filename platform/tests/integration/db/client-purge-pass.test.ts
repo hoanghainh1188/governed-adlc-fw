@@ -226,6 +226,39 @@ describeDb('H03b: client purge pass on PostgreSQL', () => {
     expect(started).toHaveLength(1);
   });
 
+  it('U10 fix (migration 0064): purges uploaded plan files of finished intents with bypass before completing', async () => {
+    const w = await world();
+    await pending(w, T0);
+    const intent = await finishedIntent(w, 'done', T0);
+    const sha256 = SHA(`plan-${w.tenantId}`);
+    const uri = `s3://evidence/plans/${w.tenantId}/${intent.id}/${sha256}.yaml`;
+    const plan = await w.scope.plans.submit(intent.id, {
+      actorType: 'human',
+      actorId: w.userId,
+      plannedFiles: ['src/orders.ts'],
+      planSha256: sha256,
+      uploaded: { storageUri: uri, allowedTools: ['file_editor'] },
+    });
+    store.write(uri, 1);
+
+    const result = await pass(addDays(T0, 14));
+    expect(result.evidencePurged).toBe(1);
+    expect(result.tenantsPurged).toBe(1);
+    expect(store.files.has(uri)).toBe(false);
+    expect(store.calls).toContain(`delete:bypass:${uri}`);
+    const purged = await w.scope.audit.listForEntity(intent.id, ['evidence.purged']);
+    expect(purged.map((e) => e.payload)).toEqual([
+      {
+        plan_id: plan.id,
+        plan_version: plan.version,
+        kind: 'plan',
+        sha256,
+        versions: 1,
+        cause: 'client_deletion',
+      },
+    ]);
+  });
+
   it('AC2: an active hold blocks completion and records purge_blocked_by_hold', async () => {
     const w = await world();
     await pending(w, T0);

@@ -1,6 +1,6 @@
 # T11 Runbook: operating OpenBao (unseal, root token, the processes' credentials, backup, restore)
 
-> Status: **v0.57. Tested on a development machine with throw-away keys (tasks A03, 2026-09-25, and C03, 2026-09-26): sections 3.1, 4, 5, 5b, 5d and 8.1.** Sections 6 and 7 (backup, restore) are tested by `pnpm test:backup` on throw-away keys; section 8.3 (rekey) is tested by `pnpm test:openbao` on throw-away keys, without PGP keys; the first deployment and the drill on the real server are task A10 PR 3 (the checklist: section 3.3).
+> Status: **v0.58. Tested on a development machine with throw-away keys (tasks A03, 2026-09-25, and C03, 2026-09-26): sections 3.1, 4, 5, 5b, 5d and 8.1.** Sections 6 and 7 (backup, restore) are tested by `pnpm test:backup` on throw-away keys; section 8.3 (rekey) is tested by `pnpm test:openbao` on throw-away keys, without PGP keys; the first deployment and the drill on the real server are task A10 PR 3 (the checklist: section 3.3).
 > Readers: key holders, infrastructure operator, the OpenBao admin (the operator who holds the admin token, section 5.1).
 > The real initialisation on the internal server **has not been done**. It waits until leadership names the three key holders.
 
@@ -687,9 +687,9 @@ The worker deletes evidence files whose retention is over, and those of archived
 
 | Right | Where | Why |
 |---|---|---|
-| `Write` (which includes delete in SeaweedFS) | `evidence/proposals/*`, `evidence/diffs/*`, `evidence/packs/*` | delete every version of a file whose retention is over |
-| `BypassGovernanceRetention` | the same three prefixes | delete young files of an archived project, and pack files without a row |
-| `PutObjectLegalHold`, `PutObjectRetention`, `GetObjectRetention` | the same three prefixes | holds; move the lock forward for projects that keep evidence longer |
+| `Write` (which includes delete in SeaweedFS) | `evidence/proposals/*`, `evidence/diffs/*`, `evidence/packs/*`, `evidence/plans/*` (uploaded plans) | delete every version of a file whose retention is over |
+| `BypassGovernanceRetention` | the same four prefixes | delete young files of an archived project, and pack files without a row |
+| `PutObjectLegalHold`, `PutObjectRetention`, `GetObjectRetention` | the same four prefixes | holds; move the lock forward for projects that keep evidence longer |
 | `List` | the bucket `evidence` | find versions and pack files without a row |
 
 It has **no `Read`**: it never sees a file's content.
@@ -1185,6 +1185,7 @@ Keep one log per installation. Never write a share, a token or a secret ID in it
 
 | Version | Date | Author | Notes |
 |---|---|---|---|
+| 0.58 | 2026-12-12 | Claude Code (U10 plan purge fix) | Section 5j: `worker-purge` also has its rights on `evidence/plans/*` (uploaded plans); run `worker-purge-credentials` again after the upgrade (ADR-M51 0.8) |
 | 0.57 | 2026-11-21 | Claude Code (task A10, PR 3a) | New section 3.3: the checklist of the first deployment on the server, with the runner condition of QUESTIONS #455 and the resource measurement (`pnpm measure`). Section 8.3 rewritten: `pnpm openbao:bootstrap rekey` (with `--pgp-keys` and `--cancel`); the new shares replace the old ones only after two of them came back; a backup from before a rekey needs the old shares. Tested with throw-away keys (`pnpm test:openbao`), not yet with real PGP keys. Two troubleshooting rows |
 | 0.0 | 2026-09-24 | — | Skeleton |
 | 0.1 | 2026-09-24 | Claude (draft) | Outline; content written by Claude Code in A03/A10 |
