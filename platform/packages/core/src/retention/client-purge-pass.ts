@@ -27,6 +27,7 @@ import {
   langfuseStart,
   type LangfusePurgeDeps,
 } from './langfuse-pass.js';
+import { documentsClientPurge } from './documents-pass.js';
 import { allStores, storeForKind, type KnowledgePurgeDeps } from './knowledge-pass.js';
 import type { RetentionCounts, RetentionMode } from './pass.js';
 import { isFinished, purgeDecision, purgedRowFields, urisBelong } from './rules.js';
@@ -68,6 +69,8 @@ export interface ClientPurgeCounts {
   evidencePurged: number;
   evidenceRefused: number;
   knowledgeDropped: number;
+  /** X05 PR 3c: uploaded documents whose bytes and name were deleted. */
+  documentsPurged: number;
   usersAnonymized: number;
   failed: number;
 }
@@ -83,6 +86,7 @@ const emptyCounts = (): ClientPurgeCounts => ({
   evidencePurged: 0,
   evidenceRefused: 0,
   knowledgeDropped: 0,
+  documentsPurged: 0,
   usersAnonymized: 0,
   failed: 0,
 });
@@ -197,10 +201,27 @@ async function tenantPass(
     knowledgeDue: 0,
     knowledgePurged: 0,
     knowledgeSwept: 0,
+    documentsDue: 0,
+    documentsPurged: 0,
   };
   // Evidence first, then Langfuse and knowledge (ADR-M97 §2.5 phase 2).
   if (deps.settings.mode === 'purge') {
     await purgeEvidence(deps, scope, counts);
+    // X05 PR 3c (ADR-M89 §2.8): the documents uploaded to the projects, with the lock bypass.
+    const documents = await documentsClientPurge(
+      {
+        store: deps.store,
+        logger: deps.logger,
+        now: () => deps.now(),
+        mode: deps.settings.mode,
+        bucket: deps.settings.bucket,
+        batch: deps.settings.batch,
+      },
+      scope,
+    );
+    counts.documentsPurged += documents.purged;
+    counts.evidenceRefused += documents.refused;
+    counts.failed += documents.failed;
   }
   await langfuseClientDeletionTenantPass(
     {
@@ -238,7 +259,9 @@ async function tenantPass(
     return;
   }
 
-  const remaining = await scope.retention.clientPurgeableRemaining();
+  const remaining =
+    (await scope.retention.clientPurgeableRemaining()) +
+    (await scope.projectDocuments.notPurgedCount());
   const langfuseLeft = await langfuseRemaining(deps, scope);
   if (remaining > 0 || langfuseLeft > 0 || knowledgeStoreAbsent > 0) {
     deps.logger.log('info', 'client_purge.waiting', {

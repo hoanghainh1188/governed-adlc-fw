@@ -8,6 +8,7 @@ import { DbError } from '../errors.js';
 import type { ProjectDocument } from '../schema.js';
 import { isUuid } from '../tenant-id.js';
 import { TenantRepository } from './base.js';
+import { FINISHED_FOR_RETENTION } from './retention.js';
 
 export interface NewProjectDocument {
   readonly id: string;
@@ -28,6 +29,15 @@ export interface ProjectDocumentTotals {
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
+
+/** Why the retention loop purged a document's objects (X05 PR 3c). */
+export type DocumentPurgeCause = 'retention' | 'archive' | 'client_deletion';
+
+/** What a project's open intents and active holds are (X05 PR 3c: they keep its documents). */
+export interface DocumentPurgeBlockers {
+  readonly openIntents: number;
+  readonly activeHolds: number;
+}
 
 export class ProjectDocumentRepository extends TenantRepository {
   /** Records a document. A document of the same hash not removed: `DbError('conflict')`. */
@@ -118,10 +128,15 @@ export class ProjectDocumentRepository extends TenantRepository {
 
   /**
    * X05 PR 3b (ADR-M89 §2.8, QUESTIONS #782): the documents a run's index holds: not removed, not
-   * purged, and of a data class among `classes` (those the intent may use). Ordered by ID.
+   * purged, and of a data class among `classes` (those the intent may use). Ordered by ID, at most
+   * `limit` rows (X05 PR 3c: the caller asks one more than it allows, to see an excess).
    */
-  forIndex(projectId: string, classes: readonly DataClass[]): Promise<ProjectDocument[]> {
-    if (!isUuid(projectId) || classes.length === 0) return Promise.resolve([]);
+  forIndex(
+    projectId: string,
+    classes: readonly DataClass[],
+    limit: number,
+  ): Promise<ProjectDocument[]> {
+    if (!isUuid(projectId) || classes.length === 0 || !(limit > 0)) return Promise.resolve([]);
     return this.run(
       this.db
         .selectFrom('project_documents')
@@ -132,6 +147,7 @@ export class ProjectDocumentRepository extends TenantRepository {
         .where('purged_at', 'is', null)
         .where('data_class', 'in', [...classes])
         .orderBy('id')
+        .limit(Math.floor(limit))
         .execute(),
     );
   }
@@ -149,6 +165,108 @@ export class ProjectDocumentRepository extends TenantRepository {
         .where('purged_at', 'is', null)
         .execute(),
     );
+  }
+
+  /**
+   * X05 PR 3c (ADR-M89 §2.8, QUESTIONS #783): the documents whose objects are still stored, oldest
+   * first, at most `limit`. With `cutoff` (the retention purge): only removed documents whose
+   * removal and last use are at or before it. Without (archive, client deletion): every one.
+   */
+  purgeCandidates(selection: {
+    readonly projectId: string;
+    readonly cutoff: Date | null;
+    readonly limit: number;
+  }): Promise<ProjectDocument[]> {
+    if (!isUuid(selection.projectId) || !(selection.limit > 0)) return Promise.resolve([]);
+    let query = this.db
+      .selectFrom('project_documents')
+      .selectAll()
+      .where('tenant_id', '=', this.tenantId)
+      .where('project_id', '=', selection.projectId)
+      .where('purged_at', 'is', null);
+    if (selection.cutoff !== null) {
+      const cutoff = selection.cutoff;
+      query = query
+        .where('removed_at', '<=', cutoff)
+        .where((eb) => eb.or([eb('last_used_at', 'is', null), eb('last_used_at', '<=', cutoff)]));
+    }
+    return this.run(
+      query.orderBy('created_at').orderBy('id').limit(Math.floor(selection.limit)).execute(),
+    );
+  }
+
+  /** Inside a transaction: the document again, locked, while its objects are stored. */
+  async lockForPurge(projectId: string, id: string): Promise<ProjectDocument | undefined> {
+    if (!isUuid(projectId) || !isUuid(id)) return undefined;
+    if (!this.db.isTransaction) {
+      throw new DbError('invalid_value', 'lockForPurge must run inside a transaction');
+    }
+    return this.run(
+      this.db
+        .selectFrom('project_documents')
+        .selectAll()
+        .where('tenant_id', '=', this.tenantId)
+        .where('project_id', '=', projectId)
+        .where('id', '=', id)
+        .where('purged_at', 'is', null)
+        .forUpdate()
+        .executeTakeFirst(),
+    );
+  }
+
+  /** Marks the document purged (once). False when it was purged already. */
+  async markPurged(id: string, cause: DocumentPurgeCause, at: Date): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    const result = await this.run(
+      this.db
+        .updateTable('project_documents')
+        .set({ purged_at: at, purge_cause: cause })
+        .where('tenant_id', '=', this.tenantId)
+        .where('id', '=', id)
+        .where('purged_at', 'is', null)
+        .executeTakeFirst(),
+    );
+    return Number(result.numUpdatedRows) === 1;
+  }
+
+  /** How many documents still have their objects: of the project, or of the tenant (no ID). */
+  async notPurgedCount(projectId?: string): Promise<number> {
+    if (projectId !== undefined && !isUuid(projectId)) return 0;
+    let query = this.db
+      .selectFrom('project_documents')
+      .select(sql<string>`count(*)`.as('n'))
+      .where('tenant_id', '=', this.tenantId)
+      .where('purged_at', 'is', null);
+    if (projectId !== undefined) query = query.where('project_id', '=', projectId);
+    const row = await this.run(query.executeTakeFirstOrThrow());
+    return Number(row.n);
+  }
+
+  /** The project's open intents and active holds (X05 PR 3c). */
+  async purgeBlockers(projectId: string): Promise<DocumentPurgeBlockers> {
+    if (!isUuid(projectId)) return { openIntents: 0, activeHolds: 0 };
+    const open = await this.run(
+      this.db
+        .selectFrom('intents')
+        .select(sql<string>`count(*)`.as('n'))
+        .where('tenant_id', '=', this.tenantId)
+        .where('project_id', '=', projectId)
+        .where('status', 'not in', [...FINISHED_FOR_RETENTION])
+        .executeTakeFirstOrThrow(),
+    );
+    const holds = await this.run(
+      this.db
+        .selectFrom('evidence_holds as h')
+        .innerJoin('intents as i', (join) =>
+          join.onRef('i.id', '=', 'h.intent_id').on('i.tenant_id', '=', this.tenantId),
+        )
+        .select(sql<string>`count(*)`.as('n'))
+        .where('h.tenant_id', '=', this.tenantId)
+        .where('i.project_id', '=', projectId)
+        .where('h.released_at', 'is', null)
+        .executeTakeFirstOrThrow(),
+    );
+    return { openIntents: Number(open.n), activeHolds: Number(holds.n) };
   }
 
   /** Counts and bytes of the documents not removed. */

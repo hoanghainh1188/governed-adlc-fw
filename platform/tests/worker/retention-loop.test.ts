@@ -31,6 +31,8 @@ const counts = {
   knowledgeDue: 0,
   knowledgePurged: 0,
   knowledgeSwept: 0,
+  documentsDue: 0,
+  documentsPurged: 0,
 };
 
 function harness() {

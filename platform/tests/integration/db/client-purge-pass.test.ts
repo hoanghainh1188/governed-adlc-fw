@@ -421,4 +421,94 @@ describeDb('H03b: client purge pass on PostgreSQL', () => {
     ]);
     expect((await t.app.system.getTenant(parseTenantId(w.tenantId)))?.status).not.toBe('purged');
   });
+  it('X05 PR 3c: purges every uploaded document (bytes and name) with bypass before completing', async () => {
+    const w = await world();
+    await pending(w, T0);
+    await finishedIntent(w, 'done', T0);
+    const docs = [];
+    for (const [i, removed] of [false, true].entries()) {
+      const id = crypto.randomUUID();
+      const base = `s3://evidence/documents/${w.tenantId}/${w.projectId}/${id}`;
+      const sha256 = SHA(`doc-${i}-${w.tenantId}`);
+      await w.scope.projectDocuments.create({
+        id,
+        projectId: w.projectId,
+        sha256,
+        bytes: 12,
+        format: 'md',
+        dataClass: 'internal',
+        storageUri: `${base}.bin`,
+        nameUri: `${base}.name`,
+        uploadedBy: w.userId,
+      });
+      if (removed) await w.scope.projectDocuments.remove(w.projectId, id, w.userId);
+      store.write(`${base}.bin`);
+      store.write(`${base}.name`);
+      docs.push({ id, sha256, uris: [`${base}.bin`, `${base}.name`] });
+    }
+
+    const result = await pass(addDays(T0, 14));
+    expect(result.documentsPurged).toBeGreaterThanOrEqual(2);
+    // Other tests' tenants may complete in the same pass: this tenant's status is the check.
+    expect((await t.app.system.getTenant(parseTenantId(w.tenantId)))?.status).toBe('purged');
+    for (const doc of docs) {
+      for (const uri of doc.uris) {
+        expect(store.files.has(uri)).toBe(false);
+        expect(store.calls).toContain(`delete:bypass:${uri}`);
+      }
+      expect(await w.scope.projectDocuments.get(w.projectId, doc.id)).toMatchObject({
+        sha256: doc.sha256,
+        purge_cause: 'client_deletion',
+      });
+    }
+    const purged = await w.scope.audit.listForEntity(w.projectId, ['knowledge.document_purged']);
+    expect(purged.map((e) => e.payload)).toEqual(
+      docs.map((doc) => ({
+        document_id: doc.id,
+        sha256: doc.sha256,
+        bytes: 12,
+        format: 'md',
+        data_class: 'internal',
+        versions: 2,
+        cause: 'client_deletion',
+      })),
+    );
+  });
+
+  it('X05 PR 3c: a store that refuses a document keeps the tenant waiting, not purged', async () => {
+    const w = await world();
+    await pending(w, T0);
+    const id = crypto.randomUUID();
+    const base = `s3://evidence/documents/${w.tenantId}/${w.projectId}/${id}`;
+    await w.scope.projectDocuments.create({
+      id,
+      projectId: w.projectId,
+      sha256: SHA(`held-doc-${w.tenantId}`),
+      bytes: 3,
+      format: 'md',
+      dataClass: 'internal',
+      storageUri: `${base}.bin`,
+      nameUri: `${base}.name`,
+      uploadedBy: w.userId,
+    });
+    store.write(`${base}.bin`);
+    store.write(`${base}.name`);
+    store.files.get(`${base}.bin`)!.legalHold = true;
+
+    const result = await pass(addDays(T0, 14));
+    expect(result.documentsPurged).toBe(0);
+    expect(result.evidenceRefused).toBeGreaterThanOrEqual(1);
+    expect((await t.app.system.getTenant(parseTenantId(w.tenantId)))?.status).toBe(
+      'pending_deletion',
+    );
+    expect(store.files.has(`${base}.bin`)).toBe(true);
+    expect((await w.scope.projectDocuments.get(w.projectId, id))?.purged_at).toBeNull();
+    expect(logs.some((l) => l.event === 'client_purge.waiting')).toBe(true);
+
+    // The store lets it go: the next pass purges it and completes the tenant.
+    store.files.get(`${base}.bin`)!.legalHold = false;
+    const after = await pass(addDays(T0, 15));
+    expect(after.documentsPurged).toBe(1);
+    expect((await t.app.system.getTenant(parseTenantId(w.tenantId)))?.status).toBe('purged');
+  });
 });

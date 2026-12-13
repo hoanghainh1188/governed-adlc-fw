@@ -741,6 +741,31 @@ export const AUDIT_ACTIONS = {
     fields: { document_id: 'uuid', sha256: 'sha256' },
   },
   /**
+   * The retention loop deleted every version of a document's bytes and name (X05 PR 3c, ADR-M89
+   * §2.8, QUESTIONS #783): `cause` `retention` (removed, and the removal and last use older than
+   * the project's retention), `archive` or `client_deletion`. The row keeps its hash and size.
+   */
+  'knowledge.document_purged': {
+    entityType: 'project',
+    fields: {
+      document_id: 'uuid',
+      sha256: 'sha256',
+      bytes: 'count',
+      format: 'code',
+      data_class: 'code',
+      versions: 'count',
+      cause: 'code',
+    },
+  },
+  /**
+   * The orphan sweep deleted the objects of a document ID with no row, or whose row is purged
+   * (X05 PR 3c): an upload that stored its objects but never wrote its row.
+   */
+  'knowledge.document_orphan_swept': {
+    entityType: 'project',
+    fields: { document_id: 'uuid', files: 'count', versions: 'count' },
+  },
+  /**
    * A person approved a project's agent memory set (X13, ADR-M74 §2.3): its version, its hash and
    * how (`cli` or `memory_pr`). Never a path or memory text.
    */

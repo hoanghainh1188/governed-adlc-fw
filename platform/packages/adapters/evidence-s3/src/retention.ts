@@ -1,5 +1,5 @@
 // Evidence retention on the S3 API of SeaweedFS (task E05, design/ADR-M51; D-03 section 7.5).
-// Used only by the worker's retention loop with the identity `worker-purge`: `Write` on the four
+// Used only by the worker's retention loop with the identity `worker-purge`: `Write` on the five
 // evidence prefixes (write includes delete in SeaweedFS), `List` on the bucket,
 // `BypassGovernanceRetention`, `PutObjectLegalHold` and `PutObjectRetention` (no read).
 //

@@ -50,6 +50,7 @@ import { DbError } from '../db/errors.js';
 import type { ProjectDocument } from '../db/schema.js';
 import type { TenantScope } from '../db/tenant-scope.js';
 import { chunkKey, chunkMarkdown, isMarkdownPath } from './chunk.js';
+import { checkDocumentName } from './uploads.js';
 
 export interface KnowledgeDeps {
   readonly gitHost: Pick<GitHostAdapter, 'listPaths' | 'getFileAtCommit' | 'getFileBytesAtCommit'>;
@@ -294,15 +295,28 @@ async function readUpload(
   } catch {
     throw new KnowledgeError('document_unreadable');
   }
-  if (
-    bytes.byteLength !== Number(upload.bytes) ||
-    sha256Bytes(bytes) !== upload.sha256 ||
-    name.length === 0 ||
-    name.includes('/')
-  ) {
+  if (bytes.byteLength !== Number(upload.bytes) || sha256Bytes(bytes) !== upload.sha256) {
+    throw new KnowledgeError('document_unreadable');
+  }
+  // X05 PR 3c (review of PR 3b): the name read back passes the upload's own check again (no
+  // control character, separator or leading dot) and still has the row's format, so a changed
+  // name object never gives the index another path or kind of file.
+  try {
+    if (checkDocumentName(name).format !== upload.format) throw new Error('format');
+  } catch {
     throw new KnowledgeError('document_unreadable');
   }
   return { bytes, name };
+}
+
+/**
+ * The index path of an uploaded document: `uploads/<name>`, or `uploads/<document ID>/<name>` when
+ * that path is taken already (a repository file, or an earlier upload of the same name; uploads
+ * come in ID order, so the choice is stable). X05 PR 3c, review of PR 3b.
+ */
+export function uploadPath(name: string, documentId: string, taken: ReadonlySet<string>): string {
+  const plain = `uploads/${name}`;
+  return taken.has(plain) ? `uploads/${documentId}/${name}` : plain;
 }
 
 /** An uploaded document, as `uploads/<name>` (X05 PR 3b). */
@@ -313,9 +327,11 @@ async function readUploaded(
   totals: Totals,
   upload: Upload,
   readerVersion: string,
+  taken: Set<string>,
 ): Promise<ReadDocument> {
   const { bytes, name } = await readUpload(deps, upload);
-  const path = `uploads/${name}`;
+  const path = uploadPath(name, upload.id, taken);
+  taken.add(path);
   if (upload.format === 'md') {
     if (bytes.byteLength > input.limits.max_file_bytes) throw new KnowledgeError('file_too_large');
     let content: string;
@@ -382,8 +398,9 @@ async function readDocuments(
         : await readMarkdown(deps, input, totals, path),
     );
   }
+  const taken = new Set(selected.map(({ path }) => path));
   for (const upload of uploads) {
-    documents.push(await readUploaded(deps, scope, input, totals, upload, readerVersion));
+    documents.push(await readUploaded(deps, scope, input, totals, upload, readerVersion, taken));
   }
   return { documents, bytes: totals.bytes };
 }
@@ -408,8 +425,14 @@ export async function buildProjectIndex(
   await store.ensureProject({ tenantId: scope.tenantId, projectId: input.projectId });
   // X05 PR 3b: the uploaded documents are read once, here; the key and the build use this list.
   const uploads: Upload[] = input.dataClass
-    ? await scope.projectDocuments.forIndex(input.projectId, classesUpTo(input.dataClass))
+    ? await scope.projectDocuments.forIndex(
+        input.projectId,
+        classesUpTo(input.dataClass),
+        input.limits.max_files + 1,
+      )
     : [];
+  // X05 PR 3c (review of PR 3b): the read is bounded; more uploads than files allowed never index.
+  if (uploads.length > input.limits.max_files) throw new KnowledgeError('too_many_files');
   const uploadsKey = uploadsSha256(uploads);
   const readerVersion = await readerVersionFor(deps, input, uploads);
   const findReady = () =>
