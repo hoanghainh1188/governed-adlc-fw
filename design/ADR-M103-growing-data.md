@@ -36,7 +36,7 @@ Two rules bear on the first question:
    - **The loop.** The retention loop runs `runHousekeepingPass` under the retention lock, after the anchor and the evidence parts. It needs only the database, so it also runs without the S3 identities. `SDLC_WORKER_HOUSEKEEPING_MODE` is `remove` (default), `report` (counts only) or `off`. The rows hold hashes and times only, so removing them loses nothing anyone needs; hence the default.
    - **The audit.** A tenant with removals gets one `housekeeping.removed` (`sessions`, `challenges`: counts; entity = the tenant), in the same transaction as the removal.
    - **Failures.** Housekeeping runs before the evidence pass, so a failing evidence pass (S3 down) never stops it. Its own failure is logged by code and never stops the loop's other parts.
-   - **The tenant.** A function trusts the tenant ID it is given: the database does not check that the caller works for that tenant. The repository always passes its own scope's tenant (R026). Even a wrong ID could only remove another tenant's rows that are ended, past the floor and no longer needed; open and recent rows stay protected by the conditions and the trigger.
+   - **The tenant.** Version 1.0 let a function trust the tenant ID it was given. Since version 1.1 (issue #598, migration `0067-housekeeping-tenant-check`, QUESTIONS #791), a function refuses (`SDA35`) unless the transaction set `app.tenant_id` (the tenant-bound driver of `forTenant`, ADR-M110) and the given ID equals it. The functions run as `platform`, which row-level security does not limit, so this check is what keeps a transaction of one tenant away from the rows of another (R026). The repository already calls them inside its own tenant's transaction, so nothing else changes.
 3. **Partitions: measured, not now** (QUESTIONS #648). Measured on PostgreSQL in a throw-away container, with the indexes:
 
    | Table | Bytes per row |
@@ -64,7 +64,7 @@ Two rules bear on the first question:
   - env file: `SDLC_DB_TABLE_WARN_GB`.
 - On the first pass after the upgrade, every tenant with old sessions gets one `housekeeping.removed`.
 - **Tests:**
-  - `platform/tests/integration/db/housekeeping.test.ts` (`pnpm test:db`): the cutoffs and the floors; challenges before their session; open and recent rows kept; one tenant at a time; the audit event and the chain; no DELETE for `platform_app` and none for the owner outside the functions; the functions' privileges.
+  - `platform/tests/integration/db/housekeeping.test.ts` (`pnpm test:db`): the cutoffs and the floors; challenges before their session; open and recent rows kept; one tenant at a time; the audit event and the chain; no DELETE for `platform_app` and none for the owner outside the functions; the functions' privileges; since 1.1, another tenant's ID or an unset tenant refused (`SDA35`).
   - `platform/tests/worker/retention-loop.test.ts` and `settings.test.ts`: the loop step and the worker settings.
   - `platform/tests/doctor/checks.test.ts` and `host-readonly.test.ts`: `db.table_size` and the read-only query.
   - `platform/tests/audit/actions.test.ts`: the new audit action.
@@ -79,4 +79,5 @@ Two rules bear on the first question:
 
 | Version | Date | Author | Notes |
 |---|---|---|---|
+| 1.1 | 2026-12-15 | Claude Code (issue #598), approved by Harry in the plan (QUESTIONS #791) | §2.2 "The tenant": the definer functions check `app.tenant_id` (`SDA35`, migration `0067-housekeeping-tenant-check`) |
 | 1.0 | 2026-10-31 | Claude Code (task O04), approved by Harry | `run_events` kept; sessions and challenges removed by definer functions in the retention loop; the measured growth, `db.table_size`, and the later design of partitions (QUESTIONS #646–#648) |

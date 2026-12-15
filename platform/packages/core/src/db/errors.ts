@@ -82,6 +82,7 @@ const PG_ERROR_CODES: Record<string, DbErrorCode> = {
   SDA31: 'immutable', // an intent's title or description changed to anything but the tombstone (0056)
   SDA32: 'immutable', // a break-glass grant's fixed columns, a move not allowed, or a value written twice (0061)
   SDA34: 'immutable', // a project document's fixed columns, a removal or purge written twice, a use date going back (0065)
+  SDA35: 'permission_denied', // housekeeping called for a tenant other than the transaction's (0067)
 };
 
 /** Maps a PostgreSQL error to a DbError; anything else is rethrown unchanged. */
