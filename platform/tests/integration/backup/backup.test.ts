@@ -2,8 +2,8 @@
 // runbook T11 sections 6 and 7). Needs Docker, age and OpenSSL 3 or later. Skipped unless
 // SDLC_BACKUP_TEST=1. Run with: pnpm test:backup
 //
-// Stack A (PostgreSQL, OpenBao, SeaweedFS) gets data: a KV secret, a Transit signature, a database
-// row, an S3 object. `pnpm backup` writes an encrypted backup; the stack is then lost (volumes,
+// Stack A (PostgreSQL, OpenBao, SeaweedFS, knowledge-db) gets data: a KV secret, a Transit
+// signature, a database row, an S3 object, a row in the knowledge database (issue #597). `pnpm backup` writes an encrypted backup; the stack is then lost (volumes,
 // env file and TLS folder removed). A tampered copy is refused; `pnpm restore` brings the real one
 // back, two ORIGINAL key shares unseal OpenBao, and every piece of data is checked.
 // Own throw-away Compose project. Key shares, tokens, passwords and the age key are THROW-AWAY TEST
@@ -118,6 +118,24 @@ describe.skipIf(!enabled)('backup and restore drill (live)', { timeout: TEST_TIM
       '-c',
       sql,
     );
+  const knowledgePsql = (sql: string): Result =>
+    compose(
+      '--profile',
+      'knowledge',
+      'exec',
+      '-T',
+      'knowledge-db',
+      'psql',
+      '-tA',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'postgres',
+      '-d',
+      'knowledge',
+      '-c',
+      sql,
+    );
   const s3 = (): S3Client => {
     const env = parseEnvFile(fs.readFileSync(envFile, 'utf8'));
     return new S3Client({
@@ -136,6 +154,7 @@ describe.skipIf(!enabled)('backup and restore drill (live)', { timeout: TEST_TIM
   const kvValue = keep(crypto.randomBytes(18).toString('hex'));
   const dbValue = keep(`probe-${crypto.randomBytes(9).toString('hex')}`);
   const s3Value = keep(`object-${crypto.randomBytes(9).toString('hex')}`);
+  const knowledgeValue = keep(`index-${crypto.randomBytes(9).toString('hex')}`);
   const signedInput = Buffer.from(`run contract ${process.pid}`).toString('base64');
   let signature = '';
   let backupFolder = '';
@@ -162,6 +181,7 @@ describe.skipIf(!enabled)('backup and restore drill (live)', { timeout: TEST_TIM
     }
 
     ok(compose('up', '-d', '--wait', 'postgres', 'openbao', 'seaweedfs'), 'compose up');
+    ok(compose('--profile', 'knowledge', 'up', '-d', '--wait', 'knowledge-db'), 'knowledge-db up');
     const init = ok(
       run(bootstrap, ['init', '--stdout-not-tty'], '', { SDLC_OPENBAO_TEST: '1' }),
       'init',
@@ -182,6 +202,15 @@ describe.skipIf(!enabled)('backup and restore drill (live)', { timeout: TEST_TIM
       psql(`CREATE TABLE backup_probe (v text); INSERT INTO backup_probe VALUES ('${dbValue}')`),
       'psql',
     );
+    // A project index: its own schema and role, as the worker makes them (ADR-M89).
+    ok(
+      knowledgePsql(
+        `CREATE ROLE knowledge_probe_read NOLOGIN; CREATE SCHEMA probe AUTHORIZATION knowledge; ` +
+          `CREATE TABLE probe.chunks (v text); INSERT INTO probe.chunks VALUES ('${knowledgeValue}'); ` +
+          `GRANT USAGE ON SCHEMA probe TO knowledge_probe_read`,
+      ),
+      'knowledge psql',
+    );
     const client = s3();
     await client.send(new CreateBucketCommand({ Bucket: 'backup-probe' }));
     await client.send(
@@ -191,7 +220,15 @@ describe.skipIf(!enabled)('backup and restore drill (live)', { timeout: TEST_TIM
 
   afterAll(() => {
     if (fs.existsSync(envFile))
-      compose('--profile', 'backup', 'down', '--volumes', '--remove-orphans');
+      compose(
+        '--profile',
+        'backup',
+        '--profile',
+        'knowledge',
+        'down',
+        '--volumes',
+        '--remove-orphans',
+      );
     fs.rmSync(tmp, { recursive: true, force: true });
   }, SETUP_TIMEOUT_MS);
 
@@ -206,6 +243,7 @@ describe.skipIf(!enabled)('backup and restore drill (live)', { timeout: TEST_TIM
     expect(fs.readdirSync(backupFolder).sort()).toEqual([
       'MANIFEST',
       'env.tar.age',
+      'knowledge-db.sql.age',
       'openbao-tls.tar.age',
       'openbao.snap.age',
       'postgres.sql.age',
@@ -214,10 +252,12 @@ describe.skipIf(!enabled)('backup and restore drill (live)', { timeout: TEST_TIM
     ]);
     const manifest = fs.readFileSync(path.join(backupFolder, 'MANIFEST'), 'utf8');
     expect(manifest).toMatch(/^file postgres\.sql\.age [0-9a-f]{64} \d+$/m);
+    expect(manifest).toMatch(/^file knowledge-db\.sql\.age [0-9a-f]{64} \d+$/m);
     // Encrypted: no value of the stack appears in any file, and every part is an age file.
     for (const name of fs.readdirSync(backupFolder)) {
       const bytes = fs.readFileSync(path.join(backupFolder, name));
-      for (const s of [kvValue, dbValue, s3Value]) expect(bytes.includes(s), name).toBe(false);
+      for (const s of [kvValue, dbValue, s3Value, knowledgeValue])
+        expect(bytes.includes(s), name).toBe(false);
       if (name !== 'MANIFEST')
         expect(bytes.subarray(0, 21).toString(), name).toBe('age-encryption.org/v1');
     }
@@ -226,7 +266,18 @@ describe.skipIf(!enabled)('backup and restore drill (live)', { timeout: TEST_TIM
   });
 
   it('the stack is lost; a tampered copy is refused before anything is written', () => {
-    ok(compose('--profile', 'backup', 'down', '--volumes', '--remove-orphans'), 'down -v');
+    ok(
+      compose(
+        '--profile',
+        'backup',
+        '--profile',
+        'knowledge',
+        'down',
+        '--volumes',
+        '--remove-orphans',
+      ),
+      'down -v',
+    );
     fs.rmSync(envFile);
     fs.rmSync(path.join(stackDir, 'openbao-tls'), { recursive: true });
 
@@ -265,6 +316,20 @@ describe.skipIf(!enabled)('backup and restore drill (live)', { timeout: TEST_TIM
     );
     expect(valid.stdout.trim()).toBe('true');
     expect(ok(psql('SELECT v FROM backup_probe'), 'psql').stdout.trim() === dbValue).toBe(true);
+    expect(r.stdout).toMatch(/knowledge-db: restored/);
+    expect(
+      ok(knowledgePsql('SELECT v FROM probe.chunks'), 'knowledge psql').stdout.trim() ===
+        knowledgeValue,
+    ).toBe(true);
+    expect(
+      ok(
+        knowledgePsql(
+          "SELECT has_schema_privilege('knowledge_probe_read', 'probe', 'USAGE') AND " +
+            "(SELECT extname FROM pg_extension WHERE extname = 'vector') = 'vector'",
+        ),
+        'knowledge roles',
+      ).stdout.trim(),
+    ).toBe('t');
     expect(
       ok(
         compose('exec', '-T', 'openbao', 'sh', '-c', 'test -s /openbao/logs/audit.log'),

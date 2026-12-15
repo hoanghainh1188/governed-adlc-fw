@@ -989,6 +989,7 @@ The whole platform is backed up by one command, `pnpm backup` (`platform/deploy/
 | File | What |
 |---|---|
 | `postgres.sql.age` | Every database (`pg_dumpall`), while the platform runs |
+| `knowledge-db.sql.age` | The document and code indexes (`knowledge-db`, profile `knowledge`), while it runs. When its volume exists but it is stopped, the backup prints a warning and has no index: start it before the backup |
 | `openbao.snap.age` | OpenBao's Raft snapshot, through the AppRole `backup` (it may read only the snapshot) |
 | `volume-seaweedfs-data.tar.age`, `volume-openbao-audit.tar.age`, `volume-clickhouse-data.tar.age` | The evidence, the audit anchors and Langfuse's files; OpenBao's audit log; ClickHouse (when it exists). SeaweedFS and ClickHouse stop for about a minute while they are copied |
 | `env.tar.age`, `openbao-tls.tar.age` | The env file (passwords and keys: a restore needs them) and OpenBao's TLS folder |
@@ -1035,9 +1036,9 @@ The whole platform is backed up by one command, `pnpm backup` (`platform/deploy/
 **The drill: first before the first real data, then every 3 months and whenever a key holder changes.** Tested automatically on throw-away keys by `pnpm test:backup` (CI).
 
 1. On a test machine with Docker, `age` and a checkout of the same commit as the backup (`MANIFEST`, line `commit`): copy one backup folder there, and bring the age private key and two key holders.
-2. `pnpm restore <folder> <private key file>`. It checks every file against `MANIFEST` (a changed or missing file stops it before anything is written), writes `platform/deploy/.env` and the TLS folder, fills the volumes, loads the databases, and restores OpenBao's snapshot over a throw-away initialisation. OpenBao is then **sealed with the original keys**.
+2. `pnpm restore <folder> <private key file>`. It checks every file against `MANIFEST` (a changed or missing file stops it before anything is written), writes `platform/deploy/.env` and the TLS folder, fills the volumes, loads the databases (and the indexes into `knowledge-db` when the backup has them), and restores OpenBao's snapshot over a throw-away initialisation. OpenBao is then **sealed with the original keys**.
 3. Two key holders unseal with their **original** shares: `pnpm openbao:bootstrap unseal` (section 4).
-4. Deliver the credentials of every process again (`platform/deploy/README.md`, "Fresh deployment" step 5; their volumes are not in the backup), then `platform/deploy/scripts/up.sh core models platform sandbox`.
+4. Deliver the credentials of every process again (`platform/deploy/README.md`, "Fresh deployment" step 5; their volumes are not in the backup), then `platform/deploy/scripts/up.sh core models platform sandbox` (add `knowledge` when the backup had `knowledge-db.sql.age`).
 5. Check:
    - `pnpm openbao:bootstrap status` says `unsealed`; the Transit key `run-contract` exists;
    - `SDLC_DB_URL=… pnpm adlc ops audit verify` passes for every tenant;

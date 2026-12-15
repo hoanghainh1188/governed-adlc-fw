@@ -40,14 +40,15 @@
 
 - **One command, `pnpm backup`** (`platform/deploy/backup/backup.sh`), one folder per run in `SDLC_BACKUP_DIR` (QUESTIONS #327: a target folder the operator chooses, outside the repository; copying it further away is the infrastructure's job):
   - every database (`pg_dumpall --clean --if-exists`, online);
+  - the document and code indexes in `knowledge-db` (profile `knowledge`, ADR-M89): its own `pg_dumpall --clean --if-exists`, online, as `knowledge-db.sql.age`, when the service runs. When its volume exists but the service is stopped, the backup warns and leaves the part out (issue #597, QUESTIONS #793). The indexes are never built again on a restore;
   - OpenBao's Raft snapshot, taken by the one-shot service **`backup-agent`** (profile `backup`, never started by `up.sh`, hardened, user openbao) with the **AppRole `backup`**, whose policy reads only `sys/storage/raft/snapshot` (QUESTIONS #328): unattended, and the snapshot is useless without two key shares;
   - the volumes `seaweedfs-data`, `openbao-audit` and `clickhouse-data` (when it exists), copied with SeaweedFS and ClickHouse **stopped for about a minute**, then started again and waited for (QUESTIONS #329: a consistent copy at night);
   - the env file (the passwords a restore needs) and OpenBao's TLS folder;
   - `MANIFEST`: SHA-256 and size of every file, the commit, the images; no secret.
 - **Encryption with age** (QUESTIONS #326), public key only: every part is encrypted as it streams, so no unencrypted copy touches a disk, and the server cannot read its own backups. The private key stays offline with the key shares. A folder appears only when every part is done; `SDLC_BACKUP_KEEP` (14) folders are kept.
 - **The schedule is the server's**: a systemd timer example (`sdlc-backup.service`, `.timer`, 02:30) or cron (QUESTIONS #329). The platform never schedules or deletes its own backups, and backups run when the platform is down.
-- **`pnpm restore <folder> <age key>`** (`restore.sh`) restores into an **empty** stack only: it checks `MANIFEST` first, writes the env file and TLS folder, fills the volumes, loads the databases (the superuser's own role lines left out), initialises OpenBao with a throw-away key kept in the process, restores the snapshot over it, and leaves OpenBao **sealed with the original keys** for two key holders. The AppRole volumes are not backed up: the credentials commands run again.
-- `pnpm test:backup` (CI `compose` job) runs the whole drill on throw-away keys: data in every store, the backup, the loss, a tampered copy refused, the restore, the original shares, every piece of data back.
+- **`pnpm restore <folder> <age key>`** (`restore.sh`) restores into an **empty** stack only: it checks `MANIFEST` first, writes the env file and TLS folder, fills the volumes, loads the databases (the superuser's own role lines left out), then the indexes into `knowledge-db` when the backup has them, initialises OpenBao with a throw-away key kept in the process, restores the snapshot over it, and leaves OpenBao **sealed with the original keys** for two key holders. The AppRole volumes are not backed up: the credentials commands run again.
+- `pnpm test:backup` (CI `compose` job) runs the whole drill on throw-away keys: data in every store (`knowledge-db` included), the backup, the loss, a tampered copy refused, the restore, the original shares, every piece of data back.
 
 ## 3. Consequences
 
@@ -95,3 +96,4 @@
 | 0.3 | 2026-10-09 | Claude Code (task A10) | §6: ClickHouse access management moves from `langfuse` to the loopback-only `sdlc_admin` (QUESTIONS #330; supersedes part of ADR-M53 §2.3) |
 | 0.4 | 2026-10-16 | Harry | Accepted (the design is built and merged; open items stay follow-ups) |
 | 0.5 | 2026-11-21 | Claude Code (task A10, PR 3a), approved by Harry (QUESTIONS #760) | §7: `openbao:bootstrap rekey` with verification and PGP keys, `pnpm measure` (QUESTIONS #756–#760) |
+| 0.6 | 2026-12-15 | Claude Code (issue #597), approved by Harry in the plan (QUESTIONS #793) | §5: the backup and the restore include `knowledge-db` (the document and code indexes) |

@@ -5,6 +5,8 @@
 #
 # Writes one folder <SDLC_BACKUP_DIR>/<UTC time>/ with:
 #   postgres.sql.age          every database (pg_dumpall), online
+#   knowledge-db.sql.age      the document and code indexes (pg_dumpall of knowledge-db, profile
+#                             knowledge), online, when the service runs (issue #597)
 #   openbao.snap.age          OpenBao's Raft snapshot, through the AppRole "backup" (backup-agent)
 #   volume-<name>.tar.age     seaweedfs-data, openbao-audit and clickhouse-data (when it exists);
 #                             SeaweedFS and ClickHouse are stopped for the copy, then started again
@@ -32,7 +34,7 @@ fail() {
 }
 
 [ "${1:-}" = "" ] || {
-  sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
   [ "$1" = -h ] || [ "$1" = --help ] || exit 2
   exit 0
 }
@@ -103,11 +105,22 @@ volume_exists() { docker volume inspect "${project}_$1" >/dev/null 2>&1; }
 tar_volume() {
   docker run --rm --network none -v "${project}_$1:/v:ro" --user root --entrypoint tar "$image" -C /v -cf - .
 }
-running() { compose --profile core --profile observability ps --status running --services 2>/dev/null | grep -qx "$1"; }
+running() {
+  compose --profile core --profile observability --profile knowledge ps --status running --services 2>/dev/null |
+    grep -qx "$1"
+}
 
 say "writing $out"
 encrypt postgres.sql compose exec -T postgres pg_dumpall -U postgres --clean --if-exists
 say "databases: done"
+# The indexes of project documents and code (knowledge-db, ADR-M89): their own PostgreSQL. Without
+# them, a restored platform points at schemas that are gone (issue #597, QUESTIONS #793).
+if running knowledge-db; then
+  encrypt knowledge-db.sql compose --profile knowledge exec -T knowledge-db pg_dumpall -U postgres --clean --if-exists
+  say "knowledge-db: done"
+elif volume_exists knowledge-db-data; then
+  echo "backup: WARNING: knowledge-db is not running; this backup has no document or code index (start it: platform/deploy/scripts/up.sh … knowledge)" >&2
+fi
 encrypt openbao.snap compose --profile core --profile backup run --rm -T --no-deps backup-agent
 say "OpenBao snapshot: done"
 encrypt env.tar tar -C "$(dirname "$env_file")" -cf - "$(basename "$env_file")"
