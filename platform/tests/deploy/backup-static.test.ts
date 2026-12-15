@@ -27,6 +27,33 @@ describe('backup scripts (A10)', () => {
     expect(code.join('\n')).toMatch(/pg_dumpall -U postgres --clean --if-exists/);
   });
 
+  // Issue #597 (QUESTIONS #793): the document and code indexes are in the backup and the restore.
+  it('backup.sh dumps knowledge-db through age when it runs; restore.sh loads it when present', () => {
+    const backup = readDeployFile('backup/backup.sh');
+    expect(backup).toMatch(
+      /if running knowledge-db; then\n\s+encrypt knowledge-db\.sql compose --profile knowledge exec -T knowledge-db pg_dumpall -U postgres --clean --if-exists/,
+    );
+    expect(backup).toMatch(
+      /elif volume_exists knowledge-db-data; then\n\s+echo "backup: WARNING: knowledge-db is not running/,
+    );
+    expect(backup).toMatch(/--profile knowledge ps --status running/);
+    const restore = readDeployFile('backup/restore.sh');
+    expect(restore).toMatch(
+      /\[ -f "\$backup\/knowledge-db\.sql\.age" \] && volumes="\$volumes knowledge-db-data"/,
+    );
+    expect(restore).toMatch(/decrypt knowledge-db\.sql \|/);
+    expect(restore).toMatch(
+      /--profile knowledge exec -T knowledge-db psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres/,
+    );
+    // The indexes load after the platform database, before OpenBao.
+    expect(restore.indexOf('say "databases: restored"')).toBeLessThan(
+      restore.indexOf('decrypt knowledge-db.sql'),
+    );
+    expect(restore.indexOf('decrypt knowledge-db.sql')).toBeLessThan(
+      restore.indexOf('bao operator init'),
+    );
+  });
+
   it('restore.sh checks the MANIFEST first and restores only into an empty stack', () => {
     const code = readDeployFile('backup/restore.sh');
     expect(code.indexOf('SHA-256 differs from MANIFEST')).toBeLessThan(

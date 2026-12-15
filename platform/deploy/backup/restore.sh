@@ -9,7 +9,8 @@
 #   2. writes the env file (SDLC_ENV_FILE, default platform/deploy/.env) and OpenBao's TLS folder
 #      next to it, from the backup;
 #   3. fills the volumes seaweedfs-data, openbao-audit (and clickhouse-data);
-#   4. starts PostgreSQL and loads every database;
+#   4. starts PostgreSQL and loads every database; when the backup has knowledge-db.sql.age, also
+#      starts knowledge-db (profile knowledge) and loads the document and code indexes;
 #   5. starts OpenBao, initialises it with a throw-away key (kept in this process only) and restores
 #      the Raft snapshot over it. OpenBao is then SEALED WITH THE ORIGINAL KEYS.
 # Then two key holders unseal with their ORIGINAL shares (pnpm openbao:bootstrap unseal), the
@@ -29,7 +30,7 @@ fail() {
 }
 
 [ "$#" -eq 2 ] || {
-  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 backup="$(cd "$1" && pwd)" || fail "no folder $1"
@@ -68,7 +69,9 @@ tls_folder="$env_dir/openbao-tls"
 [ -e "$tls_folder" ] && fail "$tls_folder exists: restore only into an empty stack"
 project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$work"/* "$work"/.[!.]* 2>/dev/null | tail -n 1)"
 project="${project:-sdlc}"
-for volume in postgres-data openbao-data seaweedfs-data; do
+volumes="postgres-data openbao-data seaweedfs-data"
+[ -f "$backup/knowledge-db.sql.age" ] && volumes="$volumes knowledge-db-data"
+for volume in $volumes; do
   docker volume inspect "${project}_$volume" >/dev/null 2>&1 &&
     fail "the volume ${project}_$volume exists: restore only into an empty stack (docker compose … down -v on a test machine)"
 done
@@ -105,6 +108,17 @@ decrypt postgres.sql |
   compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null ||
   fail "could not load the databases"
 say "databases: restored"
+
+# 4b. The indexes (issue #597). The init script makes the role and database knowledge on the empty
+# volume; the dump drops and recreates them, with the role passwords OpenBao holds.
+if [ -f "$backup/knowledge-db.sql.age" ]; then
+  compose --profile knowledge up -d --wait knowledge-db >/dev/null 2>&1 || fail "knowledge-db did not start"
+  decrypt knowledge-db.sql |
+    sed -e '/^DROP ROLE IF EXISTS postgres;$/d' -e '/^CREATE ROLE postgres;$/d' |
+    compose --profile knowledge exec -T knowledge-db psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null ||
+    fail "could not load the knowledge-db indexes"
+  say "knowledge-db: restored"
+fi
 
 # 5. OpenBao: a throw-away initialisation, then the snapshot over it. The throw-away key and token
 # stay in shell variables of this process; the snapshot brings back the original keys.
@@ -147,5 +161,6 @@ restore: next (runbook T11 section 7):
   1. Two key holders unseal with their ORIGINAL shares: pnpm openbao:bootstrap unseal
   2. Deliver the credentials of every process again (platform/deploy/README.md, Fresh deployment
      step 5; their volumes are not in the backup), then start the rest: platform/deploy/scripts/up.sh core models platform sandbox
+     (add knowledge when the backup had knowledge-db)
   3. Check: pnpm adlc ops audit verify, curl -s http://127.0.0.1:8090/health/ready
 EOF
