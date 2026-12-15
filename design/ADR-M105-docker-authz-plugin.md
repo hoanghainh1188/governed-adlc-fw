@@ -28,16 +28,19 @@ One JSON file and one TypeScript evaluator are the source of the body rules:
 - `platform/deploy/docker-authz/src/authz-rules.json`
 - `platform/deploy/docker-authz/src/authz-eval.ts` → `evaluateAuthz(method, path, body)`
 
-The evaluator is a **denylist** of host-escape options on create:
+The evaluator is a **denylist** of host-escape options on create, connect, volume and exec (version 1.3 adds the last three and the extra create rules; issue #596, QUESTIONS #792):
 
 | Request | Refused when |
 |---|---|
-| `POST …/containers/create` | `Privileged`, host `PidMode` / `IpcMode` / `UTSMode` / `NetworkMode`, any `CapAdd`, any `Devices`, any `DeviceCgroupRules`, a `Binds` entry whose source is not a volume name (a host path; QUESTIONS #661), any bind `Mounts`, `PublishAllPorts`, non-empty `PortBindings`, or `SecurityOpt` containing `seccomp:unconfined` / `apparmor:unconfined` |
+| `POST …/containers/create` | `Privileged`, `host` (any case) in `PidMode` / `IpcMode` / `UTSMode` / `NetworkMode` / `CgroupnsMode` / `UsernsMode`, `container:<id>` in `PidMode` / `IpcMode` / `NetworkMode` (another container's namespace), any `CapAdd`, any `Devices`, any `DeviceCgroupRules`, a `Binds` entry whose source is not a volume name (a host path; QUESTIONS #661), any bind `Mounts`, `PublishAllPorts`, non-empty `PortBindings`, or `SecurityOpt` with `seccomp` / `apparmor` `unconfined`, written with `:` or `=` |
 | `POST …/networks/create` | `Internal` is not `true`, or `Driver` is `host` |
+| `POST …/networks/{name}/connect` | The name is not a run, tool or tool service network (`sdlc-run-<id>`, `sdlc-tool-<id>`, `sdlc-toolsvc-<id>-<tool>`), for example `bridge`, `host`, the Compose network of the platform or a network ID. The runner creates only those networks, and only as `Internal` |
+| `POST …/volumes/create` | A driver other than `local`, or any `DriverOpts` (a `local` volume with `type: none`, `o: bind` mounts a host path) |
+| `POST …/containers/{id}/exec` | Always: the runner never runs a command in a container. The operator's CLI still can (§2.6) |
 
-Every other method and path is allowed (the runner still needs pull, start, logs, connect, remove). The socket proxy and the endpoint allowlist stay as they are.
+A create, connect or volume request without a body, or with a body that is not JSON, is refused. Every other method and path is allowed (the runner still needs pull, start, logs, disconnect, remove). The socket proxy and the endpoint allowlist stay as they are.
 
-`docker/guard.ts` keeps its full allowlist and **also** refuses any create body that `evaluateAuthz` would deny, so the two cannot disagree on the denylist (AC2).
+`docker/guard.ts` keeps its full allowlist and **also** refuses any create body and any network connect that `evaluateAuthz` would deny, so the two cannot disagree on the denylist (AC2).
 
 ### 2.3. Host process on the runner Engine (QUESTIONS #658, #659)
 
@@ -73,7 +76,7 @@ So the plugin skips the denylist for one kind of request: one that carries the h
 
 | Rule | Where |
 |---|---|
-| Create-body denylist | `authz-rules.json` + `authz-eval.ts`; guard calls `evaluateAuthz`; plugin calls the same |
+| Denylist (create, connect, volume, exec) | `authz-rules.json` + `authz-eval.ts`; guard calls `evaluateAuthz`; plugin calls the same |
 | Plugin on the runner Engine | T11, deploy README, `test-rootless-docker.sh`, doctor `runner.authz` |
 | Never a container on the guarded Engine | This ADR §2.3; install scripts |
 | Operator header and key file | This ADR §2.6; `server.ts`; `enable.sh`; T11 §5g-1 |
@@ -100,4 +103,5 @@ So the plugin skips the denylist for one kind of request: one that carries the h
 |---|---|---|---|
 | 1.0 | 2026-11-10 | Claude, approved by Harry | H07: shared denylist, Node legacy AuthZ plugin as a host process, doctor warn, T11 |
 | 1.1 | 2026-11-11 | Claude, approved by Harry | §2.2: a named volume in `Binds` passes (Docker Compose sends named volumes there, not in `Mounts`); a host path is still refused (QUESTIONS #661) |
+| 1.3 | 2026-12-15 | Claude Code (issue #596), approved by Harry in the plan (QUESTIONS #792) | §2.2: the denylist also covers `networks/{name}/connect` (run, tool and tool service networks only), `volumes/create` (`local`, no `DriverOpts`) and every `exec`; on create also `container:` namespaces, `CgroupnsMode` and `UsernsMode` `host`, `SecurityOpt` with `=` |
 | 1.2 | 2026-11-11 | Claude, approved by Harry | §2.6: the operator header `X-Sdlc-Operator` skips the denylist, so the runner host's own Compose project runs on the guarded Engine (QUESTIONS #661, option C) |

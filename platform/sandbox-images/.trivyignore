@@ -62,3 +62,8 @@ CVE-2026-143060
 # run of PR #583. Remove when a new base image carries certifi 2026.10.18 or later. Person B
 # approves in the pull request that adds it.
 CVE-2026-144304
+# 2026-12-15 linux-libc-dev 6.12.121-1, same base: Debian lists no fix yet (status `affected`). Same
+# reason as CVE-2026-90037: kernel headers, the sandbox runs on the host's kernel. Found by the CI
+# run of PR #609 (issue #596). Remove when Debian ships the fix. Person B approves in the pull
+# request that adds it.
+CVE-2026-145924

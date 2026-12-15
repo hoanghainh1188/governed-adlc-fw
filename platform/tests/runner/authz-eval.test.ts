@@ -12,6 +12,7 @@ import {
   AUTHZ_RULES_PATH,
   buildSandboxSpec,
   evaluateAuthz,
+  evaluateAuthzRaw,
   runLabels,
   runNames,
   runNetworkSpec,
@@ -114,6 +115,121 @@ describe('evaluateAuthz denylist (H07 AC1)', () => {
     expect(
       evaluateAuthz('POST', '/networks/create', { Name: 'x', Driver: 'host', Internal: true }),
     ).toEqual({ allow: false, reason: 'network_driver' });
+  });
+
+  // Issue #596 (QUESTIONS #792): the endpoints the plugin did not inspect before.
+  it('#596: refuses every exec, whatever the body', () => {
+    for (const body of [null, {}, { Cmd: ['id'] }, { Privileged: true }, { User: '0' }]) {
+      expect(evaluateAuthz('POST', '/v1.47/containers/abc/exec', body)).toEqual({
+        allow: false,
+        reason: 'exec',
+      });
+    }
+    expect(evaluateAuthzRaw('POST', '/containers/abc/exec', '')).toEqual({
+      allow: false,
+      reason: 'exec',
+    });
+  });
+
+  it('#596: a volume only with the local driver and no driver options', () => {
+    // The body the runner sends (DockerClient.volumeCreate).
+    const runnerBody = { Name: names.volume, Driver: 'local', Labels: labels };
+    expect(evaluateAuthz('POST', '/v1.47/volumes/create', runnerBody).allow).toBe(true);
+    expect(evaluateAuthz('POST', '/volumes/create', { Name: 'v' }).allow).toBe(true);
+    expect(evaluateAuthz('POST', '/volumes/create', { Name: 'v', DriverOpts: {} }).allow).toBe(
+      true,
+    );
+    const hostBind = { type: 'none', device: '/', o: 'bind' };
+    expect(
+      evaluateAuthz('POST', '/volumes/create', {
+        Name: 'v',
+        Driver: 'local',
+        DriverOpts: hostBind,
+      }),
+    ).toEqual({ allow: false, reason: 'volume_driver_opts' });
+    expect(
+      evaluateAuthz('POST', '/volumes/create', { Name: 'v', DriverOpts: { device: 'tmpfs' } }),
+    ).toEqual({ allow: false, reason: 'volume_driver_opts' });
+    expect(evaluateAuthz('POST', '/volumes/create', { Name: 'v', DriverOpts: 'x' })).toEqual({
+      allow: false,
+      reason: 'volume_driver_opts',
+    });
+    expect(evaluateAuthz('POST', '/volumes/create', { Name: 'v', Driver: 'nfs' })).toEqual({
+      allow: false,
+      reason: 'volume_driver',
+    });
+    expect(evaluateAuthzRaw('POST', '/volumes/create', '')).toEqual({
+      allow: false,
+      reason: 'empty_body',
+    });
+  });
+
+  it('#596: a connect only to a run, tool or tool service network, by name', () => {
+    const body = { Container: 'sdlc-egress', EndpointConfig: { Aliases: [] } };
+    const toolNetwork = `sdlc-tool-${RUN_ID}`;
+    const serviceNetwork = `sdlc-toolsvc-${RUN_ID}-postgres`;
+    for (const network of [names.network, toolNetwork, serviceNetwork]) {
+      expect(evaluateAuthz('POST', `/v1.47/networks/${network}/connect`, body).allow).toBe(true);
+    }
+    for (const network of [
+      'bridge',
+      'host',
+      'sdlc_sdlc',
+      'sdlc_default',
+      'a'.repeat(64), // a network ID
+      `${names.network}x`,
+      encodeURIComponent(`${names.network}/../bridge`),
+      '%E0%A4%A', // not valid percent-encoding
+    ]) {
+      expect(evaluateAuthz('POST', `/networks/${network}/connect`, body)).toEqual({
+        allow: false,
+        reason: 'network_connect',
+      });
+    }
+    // Disconnect stays allowed: it only takes a container off a network.
+    expect(evaluateAuthz('POST', '/networks/bridge/disconnect', body).allow).toBe(true);
+    expect(evaluateAuthzRaw('POST', `/networks/${names.network}/connect`, null)).toEqual({
+      allow: false,
+      reason: 'empty_body',
+    });
+  });
+
+  it('#596: refuses container namespaces, a host cgroup or user namespace, and SecurityOpt with =', () => {
+    const cases: { host: Record<string, unknown>; reason: string }[] = [
+      { host: { PidMode: 'container:abc' }, reason: 'container_namespace_pidmode' },
+      { host: { IpcMode: 'container:abc' }, reason: 'container_namespace_ipcmode' },
+      { host: { NetworkMode: 'container:abc' }, reason: 'container_namespace_networkmode' },
+      { host: { NetworkMode: ' Container:abc' }, reason: 'container_namespace_networkmode' },
+      { host: { CgroupnsMode: 'host' }, reason: 'host_namespace_cgroupnsmode' },
+      { host: { UsernsMode: 'host' }, reason: 'host_namespace_usernsmode' },
+      { host: { PidMode: 'HOST' }, reason: 'host_namespace_pidmode' },
+      { host: { NetworkMode: 'Host' }, reason: 'network_mode_host' },
+      { host: { SecurityOpt: ['seccomp=unconfined'] }, reason: 'security_opt' },
+      { host: { SecurityOpt: ['apparmor=unconfined'] }, reason: 'security_opt' },
+      { host: { SecurityOpt: ['seccomp = Unconfined'] }, reason: 'security_opt' },
+      { host: { SecurityOpt: ['apparmor:unconfined'] }, reason: 'security_opt' },
+    ];
+    for (const { host, reason } of cases) {
+      const body = structuredClone(safeSpec()) as unknown as Record<string, unknown>;
+      body.HostConfig = { ...(body.HostConfig as Record<string, unknown>), ...host };
+      expect(evaluateAuthz('POST', '/containers/create', body), JSON.stringify(host)).toEqual({
+        allow: false,
+        reason,
+      });
+    }
+    // The modes the runner uses stay allowed: a run network, `none` for scoring, private cgroups.
+    for (const host of [
+      { NetworkMode: names.network },
+      { NetworkMode: 'none' },
+      { CgroupnsMode: 'private' },
+      { SecurityOpt: ['no-new-privileges:true'] },
+    ]) {
+      const body = structuredClone(safeSpec()) as unknown as Record<string, unknown>;
+      body.HostConfig = { ...(body.HostConfig as Record<string, unknown>), ...host };
+      expect(evaluateAuthz('POST', '/containers/create', body).allow, JSON.stringify(host)).toBe(
+        true,
+      );
+    }
   });
 
   it('loads one shared rules file (AC2 source)', () => {
