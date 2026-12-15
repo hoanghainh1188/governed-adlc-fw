@@ -66,6 +66,7 @@ import { migration0063KnowledgeReaderVersion } from './0063-knowledge-reader-ver
 import { migration0064PlanRetention } from './0064-plan-retention.js';
 import { migration0065ProjectDocuments } from './0065-project-documents.js';
 import { migration0066KnowledgeUploadsKey } from './0066-knowledge-uploads-key.js';
+import { migration0067HousekeepingTenantCheck } from './0067-housekeeping-tenant-check.js';
 import type { SqlMigration } from './define.js';
 
 export const MIGRATIONS: Readonly<Record<string, SqlMigration>> = {
@@ -135,4 +136,5 @@ export const MIGRATIONS: Readonly<Record<string, SqlMigration>> = {
   '0064-plan-retention': migration0064PlanRetention,
   '0065-project-documents': migration0065ProjectDocuments,
   '0066-knowledge-uploads-key': migration0066KnowledgeUploadsKey,
+  '0067-housekeeping-tenant-check': migration0067HousekeepingTenantCheck,
 };

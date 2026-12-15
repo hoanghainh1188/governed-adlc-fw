@@ -3,10 +3,11 @@
 // migration 0046 only. The cutoffs never go below their floors (7 days, 1 hour); open and recent
 // rows stay; each tenant is removed on its own, with one `housekeeping.removed` event of counts.
 // A DELETE outside the functions is refused for platform_app (no grant) and for the owner
-// (trigger SDA01).
+// (trigger SDA01). Issue #598 (migration 0067, QUESTIONS #791): the functions run only for the
+// tenant the transaction set in `app.tenant_id` (SDA35).
 import { randomBytes } from 'node:crypto';
 
-import { sql } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bootstrapTenant } from '../../../packages/core/src/admin/bootstrap.js';
@@ -36,6 +37,18 @@ describeDb('housekeeping: sessions and challenges (O04, migration 0046)', () => 
   const logger = createJsonLogger({ write: () => undefined });
 
   let githubId = 9_100_001;
+
+  /** Runs `fn` in a transaction of `conn` that set `app.tenant_id` as `forTenant` does. */
+  function asTenant<DB, T>(
+    conn: Kysely<DB>,
+    tenantId: TenantId,
+    fn: (tx: Transaction<DB>) => Promise<T>,
+  ): Promise<T> {
+    return conn.transaction().execute(async (tx) => {
+      await sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);
+      return fn(tx);
+    });
+  }
 
   async function person(slug: string): Promise<Person> {
     const boot = await bootstrapTenant(db.app, {
@@ -204,7 +217,7 @@ describeDb('housekeeping: sessions and challenges (O04, migration 0046)', () => 
     it('the guard closes when the function returns: a later DELETE in the same transaction is refused', async () => {
       const old = new Date(Date.now() - 40 * DAY);
       await expect(
-        db.owner.transaction().execute(async (tx) => {
+        asTenant(db.owner, a.tenantId, async (tx) => {
           await sql`SELECT housekeeping_remove_web_sessions(${a.tenantId}, ${old})`.execute(tx);
           await sql`DELETE FROM web_sessions`.execute(tx);
         }),
@@ -249,8 +262,8 @@ describeDb('housekeeping: sessions and challenges (O04, migration 0046)', () => 
         new Date(real - 55 * DAY),
       );
       const cutoff = new Date(real - 30 * DAY);
-      await sql`SELECT housekeeping_remove_web_sessions(${a.tenantId}, ${cutoff})`.execute(
-        db.appRaw,
+      await asTenant(db.appRaw, a.tenantId, (tx) =>
+        sql`SELECT housekeeping_remove_web_sessions(${a.tenantId}, ${cutoff})`.execute(tx),
       );
       const left = await ids('web_sessions');
       expect(left).not.toContain(oldA);
@@ -281,15 +294,67 @@ describeDb('housekeeping: sessions and challenges (O04, migration 0046)', () => 
     it('a cutoff later than the floor is refused (7 days, 1 hour), even for platform_app', async () => {
       const recent = new Date(Date.now() - 6 * DAY);
       await expect(
-        sql`SELECT housekeeping_remove_web_sessions(${a.tenantId}, ${recent})`.execute(db.appRaw),
+        asTenant(db.appRaw, a.tenantId, (tx) =>
+          sql`SELECT housekeeping_remove_web_sessions(${a.tenantId}, ${recent})`.execute(tx),
+        ),
       ).rejects.toMatchObject({ code: 'SDA27' });
       const challengeRecent = new Date(Date.now() - 30 * 60_000);
       await expect(
-        sql`SELECT housekeeping_remove_passkey_challenges(${a.tenantId}, ${challengeRecent})`.execute(
-          db.appRaw,
+        asTenant(db.appRaw, a.tenantId, (tx) =>
+          sql`SELECT housekeeping_remove_passkey_challenges(${a.tenantId}, ${challengeRecent})`.execute(
+            tx,
+          ),
         ),
       ).rejects.toMatchObject({ code: 'SDA27' });
     });
+
+    it.each([
+      ['housekeeping_remove_web_sessions', 40 * DAY],
+      ['housekeeping_remove_passkey_challenges', 2 * HOUR],
+    ] as const)(
+      "#598: %s refuses another tenant's ID or an unset tenant (SDA35); the own tenant still works",
+      async (fn, age) => {
+        const real = Date.now();
+        const ended = () =>
+          session(
+            b,
+            new Date(real - 60 * DAY),
+            new Date(real - 50 * DAY),
+            new Date(real - 55 * DAY),
+          );
+        // A session no challenge needs (removed by the sessions function), and an old challenge
+        // of another session (removed by the challenges function).
+        const lonely = await ended();
+        const oldChallenge = await challenge(b, await ended(), new Date(real - 3 * HOUR));
+        const [table, target] =
+          fn === 'housekeeping_remove_web_sessions'
+            ? (['web_sessions', lonely] as const)
+            : (['passkey_challenges', oldChallenge] as const);
+        const cutoff = new Date(real - age);
+        const call = (conn: TestDatabase['owner'], tenant: TenantId) =>
+          sql`SELECT ${sql.raw(fn)}(${tenant}, ${cutoff})`.execute(conn);
+
+        // Tenant A's transaction names tenant B: refused, for platform_app and for the owner.
+        for (const conn of [db.appRaw, db.owner]) {
+          await expect(
+            asTenant(conn, a.tenantId, (tx) => call(tx, b.tenantId)),
+          ).rejects.toMatchObject({ code: 'SDA35' });
+        }
+        // No tenant in the transaction (a bare statement, or an empty value): refused.
+        await expect(call(db.appRaw, b.tenantId)).rejects.toMatchObject({ code: 'SDA35' });
+        await expect(
+          db.appRaw.transaction().execute(async (tx) => {
+            await sql`SELECT set_config('app.tenant_id', '', true)`.execute(tx);
+            return call(tx, b.tenantId);
+          }),
+        ).rejects.toMatchObject({ code: 'SDA35' });
+        expect(await ids(table)).toContain(target);
+
+        // Tenant B's own transaction removes its old row.
+        await asTenant(db.appRaw, b.tenantId, (tx) => call(tx, b.tenantId));
+        expect(await ids(table)).not.toContain(target);
+      },
+    );
 
     it('the functions run as their owner with a fixed search_path; nobody but platform_app may run them', async () => {
       const { rows } = await sql<{ name: string; definer: boolean; config: string[] | null }>`

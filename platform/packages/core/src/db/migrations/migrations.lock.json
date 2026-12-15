@@ -64,5 +64,6 @@
   "0063-knowledge-reader-version.ts": "92d4508402579dd82626f9dcbac820458cc346b137dcf6b436092c0d306b07d1",
   "0064-plan-retention.ts": "dd1fbbbbfa3d8b09297e635f66900714c1f3b4dc95824d020ecdf2fce7d69ea4",
   "0065-project-documents.ts": "bd81e09dbf58258d3a82af38f1deb991393bda3a887b239fe486ec9dea818e3c",
-  "0066-knowledge-uploads-key.ts": "3ad51ebeccf6d14655ec801ade37e945329f56bc7f5db183f936720b0dfcd6ba"
+  "0066-knowledge-uploads-key.ts": "3ad51ebeccf6d14655ec801ade37e945329f56bc7f5db183f936720b0dfcd6ba",
+  "0067-housekeeping-tenant-check.ts": "56de612c4b19477674fd021d6f4c58bdcd5b05d933c57d88d104b4e05b697607"
 }
