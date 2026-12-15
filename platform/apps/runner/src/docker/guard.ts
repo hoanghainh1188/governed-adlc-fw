@@ -382,6 +382,9 @@ export function assertSafeNetworkConnect(
 ): void {
   if (!RUN_NETWORK.test(network)) refuse('connect_network');
   if (!allowed.includes(container)) refuse('connect_container');
+  assertAuthzAllows('POST', `/networks/${encodeURIComponent(network)}/connect`, {
+    Container: container,
+  });
 }
 
 /**
@@ -402,6 +405,9 @@ export function assertSafeServiceConnect(
   }
   if (!TOOL_NAME.test(toolContainer)) refuse('connect_network');
   if (container !== toolContainer && !services.includes(container)) refuse('connect_container');
+  assertAuthzAllows('POST', `/networks/${encodeURIComponent(network)}/connect`, {
+    Container: container,
+  });
 }
 
 /** The user every `http` tool image runs as (ADR-M69 §2.4): never root. */

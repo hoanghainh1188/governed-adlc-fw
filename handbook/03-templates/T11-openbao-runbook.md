@@ -545,7 +545,7 @@ The runner (service `sdlc-runner`, task C04) creates one hardened sandbox per ag
 
 ### 5g-1. Docker authorization plugin (H07, ADR-M105)
 
-The socket proxy limits method and path, not the body of `containers/create` or `networks/create`. On the **runner's own Engine**, install the AuthZ plugin so a compromised runner still cannot create a privileged container, host namespace, device, capability, bind mount or non-internal network.
+The socket proxy limits method and path, not the body of a request. On the **runner's own Engine**, install the AuthZ plugin so a compromised runner still cannot create a privileged container, a host or shared namespace, a device, a capability, a bind mount, a non-internal network or a volume with driver options, cannot connect a container to a network that is not a run's, and cannot run a command in a container (`exec`).
 
 **Install (rootless runner Engine):** `sudo platform/deploy/scripts/runner-host-setup.sh --user <user> --mode same-server|vm` does steps 2–4 with the rest of the runner host (deploy README "The runner on its own Docker Engine", step 1; task V18, ADR-M107): it writes `/etc/docker/plugins/sdlc-authz.spec` as root, then runs the install script as the Engine's user, and does nothing when `docker info` already lists `sdlc-authz`. Build the plugin first (step 1). By hand:
 
@@ -559,7 +559,7 @@ The socket proxy limits method and path, not the body of `containers/create` or 
 
 **Update:** rebuild the plugin (`pnpm exec tsc -b platform/deploy/docker-authz`), restart the user service `sdlc-docker-authz`, then `systemctl --user restart docker.service`.
 
-**When the plugin refuses a legitimate run:** the create body hit the shared denylist (`platform/deploy/docker-authz/src/authz-rules.json`). Do not disable the plugin. Fix the runner/spec so the body has no privileged flag, host namespace, CapAdd, devices, host-path binds or non-internal network (a named volume is allowed, also in `Binds`). If a new safe option must be allowed, change the denylist and the guard together (ADR-M105 AC2) in one pull request. Developer machines without the plugin only get a doctor warning.
+**When the plugin refuses a legitimate run:** the create body hit the shared denylist (`platform/deploy/docker-authz/src/authz-rules.json`). Do not disable the plugin. Fix the runner/spec so the body has no privileged flag, host or shared namespace, CapAdd, devices, host-path binds, non-internal network or volume driver options (a named volume is allowed, also in `Binds`). `docker exec` on the runner Engine works only from the Docker CLI of the user with the operator header (step 3); every other `exec` is refused (`authz.denied:exec`). If a new safe option must be allowed, change the denylist and the guard together (ADR-M105 AC2) in one pull request. Developer machines without the plugin only get a doctor warning.
 
 ### 5g-2. A stronger sandbox runtime: gVisor or Kata (H06, ADR-M25 §2.12)
 

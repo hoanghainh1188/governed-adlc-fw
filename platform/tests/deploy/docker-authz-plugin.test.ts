@@ -106,6 +106,50 @@ describe('AuthZ plugin server (H07)', () => {
     }
   });
 
+  it('#596: denies exec, a host-bind volume and a connect to bridge through the Engine request', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sdlc-authz-'));
+    dirs.push(dir);
+    const socketPath = join(dir, 'sdlc-authz.sock');
+    const plugin = await startAuthzPlugin({ socketPath });
+    const b64 = (body: unknown) => Buffer.from(JSON.stringify(body), 'utf8').toString('base64');
+    const ask = (uri: string, body?: unknown) =>
+      post(socketPath, '/AuthZPlugin.AuthZReq', {
+        RequestMethod: 'POST',
+        RequestUri: uri,
+        ...(body === undefined ? {} : { RequestBody: b64(body) }),
+      });
+    try {
+      expect((await ask('/v1.47/containers/abc/exec', { Cmd: ['sh'] })).json).toMatchObject({
+        Allow: false,
+        Msg: 'authz.denied:exec',
+      });
+      const hostBind = { Name: 'v', DriverOpts: { type: 'none', device: '/', o: 'bind' } };
+      expect((await ask('/v1.47/volumes/create', hostBind)).json).toMatchObject({
+        Allow: false,
+        Msg: 'authz.denied:volume_driver_opts',
+      });
+      expect((await ask('/v1.47/volumes/create')).json).toMatchObject({
+        Allow: false,
+        Msg: 'authz.denied:empty_body',
+      });
+      expect(
+        (await ask('/v1.47/networks/bridge/connect', { Container: 'sdlc-sandbox-x' })).json,
+      ).toMatchObject({ Allow: false, Msg: 'authz.denied:network_connect' });
+      expect(
+        (
+          await ask('/v1.47/networks/sdlc-run-00000000-0000-0000-0000-000000000001/connect', {
+            Container: 'sdlc-egress',
+          })
+        ).json,
+      ).toEqual({ Allow: true });
+      expect((await ask('/v1.47/volumes/create', { Name: 'v', Driver: 'local' })).json).toEqual({
+        Allow: true,
+      });
+    } finally {
+      await plugin.close();
+    }
+  });
+
   const privileged = Buffer.from(
     JSON.stringify({ HostConfig: { Privileged: true, Binds: ['/var/run/docker.sock:/s'] } }),
     'utf8',

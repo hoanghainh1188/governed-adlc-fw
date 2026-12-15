@@ -3,6 +3,7 @@ export {
   AUTHZ_RULES,
   AUTHZ_RULES_PATH,
   AUTHZ_RUNTIMES,
+  authzInspectsBody,
   evaluateAuthz,
   evaluateAuthzRaw,
   type AuthzDecision,

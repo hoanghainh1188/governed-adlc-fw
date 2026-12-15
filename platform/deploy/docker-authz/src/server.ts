@@ -9,6 +9,7 @@ import { dirname } from 'node:path';
 
 import {
   AUTHZ_RUNTIMES,
+  authzInspectsBody,
   evaluateAuthzRaw,
   type AuthzDecision,
   type AuthzOptions,
@@ -120,8 +121,7 @@ function decide(req: AuthzRequest, options: AuthzOptions): AuthzDecision {
   const uri = requestUri(req);
   const raw = decodeRequestBody(req.RequestBody);
   if (
-    method.toUpperCase() === 'POST' &&
-    (/\/containers\/create(?:\?|$)/.test(uri) || /\/networks\/create(?:\?|$)/.test(uri)) &&
+    authzInspectsBody(method, uri) &&
     raw === null &&
     req.RequestBody !== undefined &&
     req.RequestBody !== ''

@@ -1,6 +1,8 @@
-// Shared Docker AuthZ denylist for containers/create and networks/create (task H07, ADR-M105).
-// The guard and the AuthZ plugin both call evaluateAuthz so a bypass of the runner still hits the
-// Engine. Allowlist hardening stays in docker/guard.ts; this file only refuses host-escape options.
+// Shared Docker AuthZ denylist (task H07, ADR-M105; issue #596, QUESTIONS #792). The guard and the
+// AuthZ plugin both call evaluateAuthz so a bypass of the runner still hits the Engine. Inspected:
+// containers/create, networks/create, networks/{name}/connect, volumes/create and containers/{id}/exec
+// (always refused: the runner never calls it). Allowlist hardening stays in docker/guard.ts; this
+// file only refuses host-escape options.
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +19,8 @@ export interface AuthzRules {
   readonly containerCreate: {
     readonly refusePrivileged: boolean;
     readonly refuseHostNamespaces: readonly string[];
+    /** Keys whose `container:<id>` value (sharing another container's namespace) is refused. */
+    readonly refuseContainerNamespaces: readonly string[];
     readonly refuseHostNetworkMode: boolean;
     readonly refuseCapAdd: boolean;
     readonly refuseDevices: boolean;
@@ -30,6 +34,17 @@ export interface AuthzRules {
   readonly networkCreate: {
     readonly requireInternal: boolean;
     readonly refuseDrivers: readonly string[];
+  };
+  /** A container joins only a network whose name matches one of these (never an ID). */
+  readonly networkConnect: {
+    readonly allowNetworkNames: readonly string[];
+  };
+  readonly volumeCreate: {
+    readonly allowDrivers: readonly string[];
+    readonly refuseDriverOpts: boolean;
+  };
+  readonly containerExec: {
+    readonly refuseAll: boolean;
   };
 }
 
@@ -53,6 +68,13 @@ export const AUTHZ_RULES_PATH = join(dirname(fileURLToPath(import.meta.url)), 'a
 
 const CREATE_CONTAINER = /\/containers\/create(?:\?|$)/;
 const CREATE_NETWORK = /\/networks\/create(?:\?|$)/;
+const CONNECT_NETWORK = /\/networks\/([^/?]+)\/connect$/;
+const CREATE_VOLUME = /\/volumes\/create$/;
+const CONTAINER_EXEC = /\/containers\/[^/?]+\/exec$/;
+
+const CONNECT_NAMES: readonly RegExp[] = AUTHZ_RULES.networkConnect.allowNetworkNames.map(
+  (pattern) => new RegExp(pattern),
+);
 
 function pathOnly(uri: string): string {
   const q = uri.indexOf('?');
@@ -111,13 +133,26 @@ function checkContainerCreate(body: unknown, options: AuthzOptions): AuthzDecisi
 
   if (cfg.refusePrivileged && host.Privileged === true) return deny('privileged');
 
-  if (cfg.refuseHostNetworkMode && host.NetworkMode === 'host') return deny('network_mode_host');
+  if (
+    cfg.refuseHostNetworkMode &&
+    typeof host.NetworkMode === 'string' &&
+    host.NetworkMode.trim().toLowerCase() === 'host'
+  ) {
+    return deny('network_mode_host');
+  }
 
   for (const key of cfg.refuseHostNamespaces) {
     if (key === 'NetworkMode') continue;
     const value = host[key];
-    if (typeof value === 'string' && value === 'host') {
+    if (typeof value === 'string' && value.trim().toLowerCase() === 'host') {
       return deny(`host_namespace_${key.toLowerCase()}`);
+    }
+  }
+
+  for (const key of cfg.refuseContainerNamespaces) {
+    const value = host[key];
+    if (typeof value === 'string' && value.trim().toLowerCase().startsWith('container:')) {
+      return deny(`container_namespace_${key.toLowerCase()}`);
     }
   }
 
@@ -169,7 +204,8 @@ function checkContainerCreate(body: unknown, options: AuthzOptions): AuthzDecisi
     if (Array.isArray(opts)) {
       for (const opt of opts) {
         if (typeof opt !== 'string') continue;
-        const lower = opt.toLowerCase();
+        // Docker accepts both `seccomp:unconfined` and `seccomp=unconfined`.
+        const lower = opt.toLowerCase().replace(/\s+/g, '').replace(/=/g, ':');
         for (const needle of cfg.refuseSecurityOptSubstrings) {
           if (lower.includes(needle)) return deny('security_opt');
         }
@@ -196,8 +232,52 @@ function checkNetworkCreate(body: unknown): AuthzDecision {
 }
 
 /**
- * Decide whether Docker may accept this API call. Only create bodies are inspected; everything
- * else is allowed so the runner can pull, start, log and remove.
+ * A connect only to a run, tool or tool service network, by its name (issue #596). A network ID,
+ * `bridge`, `host` or the Compose network of the platform is refused: those are not internal.
+ */
+function checkNetworkConnect(encodedName: string): AuthzDecision {
+  let name: string;
+  try {
+    name = decodeURIComponent(encodedName);
+  } catch {
+    return deny('network_connect');
+  }
+  return CONNECT_NAMES.some((pattern) => pattern.test(name))
+    ? { allow: true }
+    : deny('network_connect');
+}
+
+/** A volume only with an allowed driver and no driver options (a `local` volume can bind a host path). */
+function checkVolumeCreate(body: unknown): AuthzDecision {
+  const cfg = AUTHZ_RULES.volumeCreate;
+  const top = asRecord(body) ?? {};
+  const driver = top.Driver === undefined || top.Driver === '' ? 'local' : top.Driver;
+  if (typeof driver !== 'string' || !cfg.allowDrivers.includes(driver)) {
+    return deny('volume_driver');
+  }
+  if (cfg.refuseDriverOpts && top.DriverOpts !== undefined && top.DriverOpts !== null) {
+    const opts = asRecord(top.DriverOpts);
+    if (!opts || Object.keys(opts).length > 0) return deny('volume_driver_opts');
+  }
+  return { allow: true };
+}
+
+/** True when the plugin must read the body of this call (create, connect, volume). */
+export function authzInspectsBody(method: string, requestUri: string): boolean {
+  if (method.toUpperCase() !== 'POST') return false;
+  const path = pathOnly(requestUri);
+  return (
+    CREATE_CONTAINER.test(path) ||
+    CREATE_NETWORK.test(path) ||
+    CONNECT_NETWORK.test(path) ||
+    CREATE_VOLUME.test(path)
+  );
+}
+
+/**
+ * Decide whether Docker may accept this API call. Create, connect and volume bodies are inspected
+ * and every exec is refused; everything else is allowed so the runner can pull, start, log and
+ * remove.
  */
 export function evaluateAuthz(
   method: string,
@@ -207,22 +287,26 @@ export function evaluateAuthz(
 ): AuthzDecision {
   const path = pathOnly(requestUri);
   if (method.toUpperCase() !== 'POST') return { allow: true };
+  if (CONTAINER_EXEC.test(path)) {
+    return AUTHZ_RULES.containerExec.refuseAll ? deny('exec') : { allow: true };
+  }
   if (CREATE_CONTAINER.test(path)) return checkContainerCreate(body, options);
   if (CREATE_NETWORK.test(path)) return checkNetworkCreate(body);
+  const connect = CONNECT_NETWORK.exec(path);
+  if (connect) return checkNetworkConnect(connect[1]!);
+  if (CREATE_VOLUME.test(path)) return checkVolumeCreate(body);
   return { allow: true };
 }
 
-/** Parse a JSON body; invalid JSON on a create path is refused closed. */
+/** Parse a JSON body; an empty body or invalid JSON on an inspected path is refused closed. */
 export function evaluateAuthzRaw(
   method: string,
   requestUri: string,
   rawBody: string | Uint8Array | null | undefined,
   options: AuthzOptions = {},
 ): AuthzDecision {
-  const path = pathOnly(requestUri);
-  const isCreate =
-    method.toUpperCase() === 'POST' && (CREATE_CONTAINER.test(path) || CREATE_NETWORK.test(path));
-  if (!isCreate) return { allow: true };
+  if (!authzInspectsBody(method, requestUri))
+    return evaluateAuthz(method, requestUri, null, options);
   if (rawBody === null || rawBody === undefined || rawBody === '') {
     return deny('empty_body');
   }
