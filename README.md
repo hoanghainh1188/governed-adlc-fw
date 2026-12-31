@@ -1,3 +1,7 @@
+> [!IMPORTANT]
+> **Development continues in [ProvEx](https://github.com/hoanghainh1188/provex) (`hoanghainh1188/provex`).**
+> This repository is in maintenance mode: it takes bug fixes and security patches only. Propose new features [in ProvEx](https://github.com/hoanghainh1188/provex/issues/new/choose).
+
 <div align="center">
 
 ```text
@@ -242,7 +246,7 @@ Inside the platform monorepo (`platform/`), services and packages are organized 
 ## 9. Help & Community
 
 - **Questions & Discussions**: [GitHub Discussions](https://github.com/hoanghainh1188/governed-adlc-fw/discussions)
-- **Issues & Bug Reports**: [Open an issue](https://github.com/hoanghainh1188/governed-adlc-fw/issues/new/choose) (never include tokens, credentials, or client code).
+- **Bug reports**: [Open an issue](https://github.com/hoanghainh1188/governed-adlc-fw/issues/new/choose); feature requests go to [ProvEx](https://github.com/hoanghainh1188/provex/issues/new/choose) (never include tokens, credentials, or client code).
 - **Security Inquiries**: Follow the coordinated disclosure guidelines in [SECURITY.md](SECURITY.md).
 - **Operator Runbooks**: [Troubleshooting](platform/deploy/README.md#troubleshooting) & [OpenBao Runbook (T11)](handbook/03-templates/T11-openbao-runbook.md).
 
