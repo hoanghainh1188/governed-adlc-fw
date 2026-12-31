@@ -1,5 +1,7 @@
 # Contributing
 
+> This repository is in maintenance mode: bug fixes and security patches only. New features go to [ProvEx](https://github.com/hoanghainh1188/provex), where development continues.
+
 For people who change this repository: the handbook, the design documents or the platform's code. Readers who only use the framework start at the [README](README.md).
 
 ## 1. Who decides

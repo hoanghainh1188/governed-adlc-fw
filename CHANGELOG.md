@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **Maintenance mode.** Development continues in [ProvEx](https://github.com/hoanghainh1188/provex). This repository takes bug fixes and security patches only; feature requests go to ProvEx.
+
 ### Added
 - **X05 spike: document readers for Office and PDF files** (ADR-M114, accepted; `platform/spikes/docreader/`). Four readers (WeKnora's parsers, MarkItDown, Docling, Apache Tika) on fictional Japanese and English Word, Excel, PowerPoint and PDF files, with X04's own search. Decision: WeKnora's parsers in our own trimmed image (no CRITICAL vulnerability on a current base); the next X05 pull requests read Office and PDF files in the repository, then uploaded files (QUESTIONS #761–#765). Nothing that runs changes.
 

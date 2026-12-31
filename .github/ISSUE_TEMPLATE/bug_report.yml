@@ -6,6 +6,7 @@ body:
     attributes:
       value: |
         Thanks for the report. Never paste secrets, tokens, real client data or personal data here.
+        This repository is in maintenance mode: bug fixes and security patches only. New features go to [ProvEx](https://github.com/hoanghainh1188/provex/issues/new/choose).
         Security problems go through SECURITY.md, not a public issue.
   - type: dropdown
     id: area
